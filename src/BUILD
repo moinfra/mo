@@ -157,6 +157,14 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+cc_library(
+    name = "mem2reg",
+    srcs = ["analysis/mem2reg.cc"],
+    hdrs = ["analysis/mem2reg.h"],
+    deps = [":ir", ":ir_builder", ":utils", ":dominator_tree", ":dominance_frontier"],
+    visibility = ["//visibility:public"],
+)
+
 cc_binary(
     name = "test_dominator_tree",
     srcs = ["test_dominator_tree.cc"],
@@ -167,4 +175,16 @@ cc_binary(
     name = "test_dominance_frontier",
     srcs = ["test_dominance_frontier.cc"],
     deps = [":dominance_frontier"],
+)
+
+cc_binary(
+    name = "test_mem2reg",
+    srcs = ["test_mem2reg.cc"],
+    deps = [":mem2reg", ":ir_printer"],
+)
+
+cc_binary(
+    name = "test_mem2reg_simple",
+    srcs = ["test_mem2reg_simple.cc"],
+    deps = [":mem2reg"],
 )
