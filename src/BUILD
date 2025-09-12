@@ -140,3 +140,17 @@ cc_library(
     deps = [":utils", ":ir", ":machine_frame"],
     visibility = ["//visibility:public"],
 )
+
+cc_library(
+    name = "dominator_tree",
+    srcs = ["analysis/dominator_tree.cc"],
+    hdrs = ["analysis/dominator_tree.h"],
+    deps = [":ir", ":utils"],
+    visibility = ["//visibility:public"],
+)
+
+cc_binary(
+    name = "test_dominator_tree",
+    srcs = ["test_dominator_tree.cc"],
+    deps = [":dominator_tree"],
+)
