@@ -149,8 +149,22 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+cc_library(
+    name = "dominance_frontier",
+    srcs = ["analysis/dominance_frontier.cc"],
+    hdrs = ["analysis/dominance_frontier.h"],
+    deps = [":ir", ":utils", ":dominator_tree"],
+    visibility = ["//visibility:public"],
+)
+
 cc_binary(
     name = "test_dominator_tree",
     srcs = ["test_dominator_tree.cc"],
     deps = [":dominator_tree"],
+)
+
+cc_binary(
+    name = "test_dominance_frontier",
+    srcs = ["test_dominance_frontier.cc"],
+    deps = [":dominance_frontier"],
 )

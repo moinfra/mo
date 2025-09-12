@@ -1,303 +1,105 @@
-# Mo编译器RISC-V Target实现计划
+好的，这是一个非常棒的想法。将重构和新功能开发整合成一个清晰的、分阶段的计划，是管理复杂项目（比如编译器）的最佳实践。
 
-## 开发方法论：测试驱动的渐进式开发
-每个commit都包含：
-1. 功能实现
-2. 对应的gtest测试用例  
-3. 测试通过证明
+下面我为你整合了一个**编译器质量与功能提升计划**。该计划分为几个逻辑阶段（Phase），每个阶段包含一系列具体的、可管理的提交（Commit）。每个Commit都有明确的目标，并且应该是可测试的。
 
-## Phase 1: 基础架构 (5 commits)
+---
 
-### Commit 1: Target接口基类设计
-**目标**: 定义统一的Target接口抽象基类
-```cpp
-// 新文件: src/targets/target_base.h, src/targets/target_base.cc
-class TargetBase {
-    virtual MachineModule* generateMachineCode(const Module& ir_module) = 0;
-    virtual std::string emitAssembly(const MachineModule& machine_module) = 0;
-};
-```
-**测试**: `tests/target_base_test.cc`
-- 测试接口可继承性
-- 测试虚函数调用
+### **Phase 1: 核心架构重构与健壮性提升 (Core Architecture Refactoring & Robustness)**
 
-### Commit 2: RISC-V Target主类框架
-**目标**: 实现RISCVTarget类基本结构
-```cpp  
-// 修改: src/targets/riscv_target.h, src/targets/riscv_target.cc
-class RISCVTarget : public TargetBase {
-    RISCVTarget(std::unique_ptr<RISCVRegisterInfo> reg_info,
-               std::unique_ptr<RISCVTargetInstInfo> inst_info);
-    MachineModule* generateMachineCode(const Module& ir_module) override;
-    std::string emitAssembly(const MachineModule& machine_module) override;
-};
-```
-**测试**: `tests/riscv_target_test.cc`
-- 测试RISCVTarget构造
-- 测试基本接口存在性(返回空实现)
+**目标：** 解耦前后端，强化IR，建立稳固的错误处理机制，修复关键Bug。这是未来所有高级功能的基础。
 
-### Commit 3: IR到MachineModule转换框架
-**目标**: 建立IR到Machine IR的转换管道
-```cpp
-// 新文件: src/codegen/machine_module.h, machine_module.cc  
-class MachineModule {
-    std::vector<std::unique_ptr<MachineFunction>> functions;
-    void addFunction(std::unique_ptr<MachineFunction> func);
-};
-```
-**测试**: `tests/machine_module_test.cc`
-- 测试空MachineModule创建
-- 测试添加空MachineFunction
-- 测试基本属性访问
+* **Commit 1.1: 修复关键Bug - Type Checker段错误**
+  * **任务:** 定位并修复 `type_checker.cc` 中 `visit(StructLiteralExpr &expr)` 访问悬垂指针导致的段错误。
+  * **验证:** 编写一个测试用例，包含复杂的结构体字面量初始化，确保类型检查能够成功通过而不会崩溃。
 
-### Commit 4: 指令选择接口定义
-**目标**: 定义指令选择抽象接口
-```cpp
-// 新文件: src/codegen/instruction_selector.h
-class InstructionSelector {
-    virtual void selectInstructions(const Function& ir_func, 
-                                  MachineFunction& machine_func) = 0;
-};
+* **Commit 1.2: 引入诊断引擎 (Diagnostics Engine)**
+  * **任务:**
+        1. 创建一个 `DiagnosticsEngine` 类，能够收集带位置信息（行、列）的错误和警告。
+        2. 重构 `Parser` 和 `TypeChecker`，将所有 `throw ParseError` 和 `add_error` 的调用替换为对 `DiagnosticsEngine` 的调用。
+        3. 修改主程序 `mo_compiler.cc`，让它在编译结束后打印所有收集到的诊断信息，而不是在第一个错误处就退出。
+  * **验证:** 创建一个包含多个语法和类型错误的源文件，确认编译器能一次性报告所有错误。
 
-// 新文件: src/targets/riscv_instruction_selector.h
-class RISCVInstructionSelector : public InstructionSelector {
-    void selectInstructions(const Function& ir_func,
-                          MachineFunction& machine_func) override;
-};
-```
-**测试**: `tests/instruction_selector_test.cc`
-- 测试选择器接口基本调用
-- 测试RISC-V选择器创建
+* **Commit 1.3: 分离AST与IR的类型系统**
+  * **任务:**
+        1. 在 `ir` 或一个新的 `mir` 命名空间下，创建一套完全独立的、面向机器的类型系统。它应该比 `ast::Type` 更简单，只包含硬件能直接表示的类型。
+        2. 重构 `IRGenerator`，使其 `convert_type` 函数的职责变为将 `ast::Type` **翻译**成新的IR类型。
+        3. 确保 `ir_generator.cc` 不再 `#include "ast_type.h"`。
+  * **验证:** 编译一个包含所有支持的类型（整型、浮点、指针、数组、结构体）的程序，确保生成的IR与重构前在逻辑上等价。
 
-### Commit 5: 汇编发射器接口
-**目标**: 定义汇编输出接口
-```cpp  
-// 新文件: src/codegen/assembly_emitter.h
-class AssemblyEmitter {
-    virtual std::string emit(const MachineModule& module) = 0;
-};
+* **Commit 1.4: 实现初步的错误恢复**
+  * **任务:**
+        1. 在 `Parser::synchronize()` 中实现更智能的恢复逻辑，比如跳到下一个声明关键字（`fn`, `struct`, `let`）或分号。
+        2. 在 `TypeChecker` 中，当遇到类型错误时，为出错的表达式赋予一个特殊的 `ErrorType`，而不是让程序停止或返回 `nullptr`，以避免连锁错误。
+  * **验证:** 编写包含语法错误的测试用例，验证解析器可以跳过错误并继续解析文件的其余部分。编写包含类型错误的用例，验证类型检查器不会因为一个错误而产生大量无关的后续错误。
 
-// 新文件: src/targets/riscv_assembly_emitter.h  
-class RISCVAssemblyEmitter : public AssemblyEmitter {
-    std::string emit(const MachineModule& module) override;
-};
-```
-**测试**: `tests/assembly_emitter_test.cc`
-- 测试空模块的汇编输出
-- 测试基本格式正确性
+---
 
-## Phase 2: 核心功能实现 (8 commits)
+### **Phase 2: 实现SSA与核心IR优化 (SSA Implementation & Core IR Optimizations)**
 
-### Commit 6: 简单IR指令到RISC-V映射
-**目标**: 实现基本算术运算的指令选择
-```cpp
-// 支持的IR指令: add, sub, mul, div (整数)
-// 映射到RISC-V: ADD, SUB, MUL, DIV
-```
-**测试**: `tests/simple_instruction_selection_test.cc`
-- IR: `%2 = add i32 %0, %1` → RISC-V: `add x2, x0, x1`
-- 测试所有基本算术运算
+**目标：** 将IR完全转换为SSA形式，为后续的高级优化铺平道路。
 
-### Commit 7: 函数框架和调用约定
-**目标**: 实现函数入口/出口和基本调用约定
-```cpp
-// 函数序言: 保存寄存器, 建立栈帧
-// 函数尾声: 恢复寄存器, 清理栈帧  
-// RISC-V ABI: 参数传递, 返回值处理
-```
-**测试**: `tests/function_lowering_test.cc`
-- 测试空函数生成正确的序言/尾声
-- 测试简单参数传递
+* **Commit 2.1: 实现支配树 (Dominator Tree) 分析**
+  * **任务:** 创建一个 `DominatorTree` 分析遍（Pass）。输入是一个 `Function`，输出是该函数内所有基本块的支配关系（例如，每个块的直接支配者`idom`）。
+  * **验证:** 编写包含 `if-else` 和嵌套循环的函数，手动计算其支配树，并编写单元测试来验证你的分析遍结果是否正确。
 
-### Commit 8: 基本块和控制流
-**目标**: IR BasicBlock到MachineBasicBlock转换
-```cpp
-// 支持: br, ret, 条件分支
-// 生成: 标签, 跳转指令, 条件分支
-```
-**测试**: `tests/control_flow_test.cc`  
-- 测试无条件跳转
-- 测试条件分支(beq, bne等)
-- 测试return语句
+* **Commit 2.2: 实现支配边界 (Dominance Frontier) 计算**
+  * **任务:** 创建一个 `DominanceFrontier` 分析遍，它依赖于 `DominatorTree` 的结果，计算每个基本块的支配边界集合。
+  * **验证:** 使用与上一步相同的测试用例，手动计算支配边界，并用单元测试进行验证。
 
-### Commit 9: 内存操作
-**目标**: load/store指令处理
-```cpp
-// IR: load, store, alloca
-// RISC-V: lw, sw, 栈分配
-```
-**测试**: `tests/memory_operations_test.cc`
-- 测试局部变量load/store
-- 测试栈空间分配
+* **Commit 2.3: 实现Mem2Reg优化遍 (Promote Memory to Register)**
+  * **任务:** 这是本阶段的核心。
+        1. 创建一个 `Mem2RegPass`。
+        2. **步骤1 (PHI插入):** 识别所有可提升的 `alloca`，并使用支配边界信息在正确的位置插入空的 `PhiInst`。
+        3. **步骤2 (变量重命名):** 遍历支配树，用栈来追踪变量的最新值，重命名 `load` 的使用者为新值，并填充PHI节点的传入值。
+        4. **步骤3 (清理):** 删除所有已被提升的 `alloca`、`load` 和 `store` 指令。
+  * **验证:** 编写包含局部变量、`if-else` 和循环的测试程序。运行 `Mem2RegPass` 后，使用 `IRPrinter` 打印IR，并用法庭测试（FileCheck）工具断言生成的IR是正确的SSA形式（没有`alloca`/`load`/`store`，并且有正确的PHI节点）。
 
-### Commit 10: 简单汇编输出
-**目标**: 生成可读的RISC-V汇编格式
-```asm
-.text
-.globl main
-main:
-    addi sp, sp, -16
-    sw ra, 12(sp)
-    # ... 函数体
-    lw ra, 12(sp) 
-    addi sp, sp, 16
-    ret
-```
-**测试**: `tests/assembly_output_test.cc`
-- 测试汇编格式正确性
-- 测试标签和指令输出
+---
 
-### Commit 11: 寄存器分配集成
-**目标**: 集成现有LRA到代码生成管道
-```cpp
-// 使用虚拟寄存器生成初始代码
-// 调用LRA进行寄存器分配
-// 替换虚拟寄存器为物理寄存器
-```
-**测试**: `tests/register_allocation_test.cc`
-- 测试虚拟寄存器生成
-- 测试LRA分配结果应用
+### **Phase 3: 后端强化与测试 (Backend Hardening & Testing)**
 
-### Commit 12: 立即数和常量处理
-**目标**: 处理常量加载和立即数优化
-```cpp
-// 小立即数: 直接使用立即数指令
-// 大常量: lui + addi组合
-// 常量池: 全局常量处理
-```
-**测试**: `tests/constant_handling_test.cc`
-- 测试各种大小常量的处理
-- 测试立即数优化
+**目标：** 解耦后端组件，修复寄存器分配器的Bug，并建立完整的测试框架。
 
-### Commit 13: 编译器集成第一版
-**目标**: 更新mo_compiler支持完整管道
-```cpp
-// mo_compiler流程:  
-// Source → AST → IR → MachineCode → Assembly
-```
-**测试**: `tests/end_to_end_simple_test.cc`
-- 测试简单程序完整编译
-- 验证生成的汇编可汇编
+* **Commit 3.1: 修复线性扫描分配器 (LSRA) 的Bug**
+  * **任务:** 调试 `lsra.cc` 中的 `expire_old_intervals` 函数，解决潜在的无限循环问题。仔细检查活跃区间 `[start, end)` 的边界处理和 `active_` 优先队列的弹出条件。
+  * **验证:** 创建一个能触发此Bug的复杂函数（通常涉及许多交错的活跃区间），确保寄存器分配能够成功完成。
 
-## Phase 3: 高级特性 (6 commits)
+* **Commit 3.2: 解耦寄存器分配器与目标**
+  * **任务:**
+        1. 重构 `LinearScanRegisterAllocator`，使其构造函数接收 `TargetRegisterInfo`。
+        2. 移除 `lsra.cc` 中所有硬编码的寄存器列表，改为通过 `tri_.getAllocatableRegs()` 等接口获取。
+  * **验证:** 确认在RISC-V和ARM64两个目标下，寄存器分配器都能正常工作。
 
-### Commit 14: 复杂表达式和运算符
-**目标**: 支持复杂运算和类型转换
-```cpp
-// 比较运算: <, >, ==, !=
-// 逻辑运算: &&, ||, !
-// 类型转换: i32→i64, 浮点转换
-```
-**测试**: `tests/complex_expressions_test.cc`
+* **Commit 3.3: 引入TargetMachine**
+  * **任务:**
+        1. 创建 `TargetMachine` 基类和 `RISCVTargetMachine`、`ARM64TargetMachine` 子类。
+        2. 将目标相关的组件（`RegisterInfo`, `InstInfo` 等）的创建和所有权移入 `TargetMachine`。
+        3. 重构 `mo_compiler.cc`，使其通过一个简单的工厂函数根据命令行参数创建对应的 `TargetMachine` 实例。
+  * **验证:** 确认重构后，编译器依然能为两个目标平台正确生成汇编代码。
 
-### Commit 15: 数组和结构体
-**目标**: 复合数据类型支持
-```cpp
-// 数组: 索引计算, 边界检查
-// 结构体: 成员访问, 内存布局
-```
-**测试**: `tests/data_structures_test.cc`
+* **Commit 3.4: 建立自动化测试框架**
+  * **任务:**
+        1. 在项目中集成 Google Test 或 Catch2。
+        2. 为 `Lexer` 和 `Parser` 编写第一批单元测试。
+        3. 创建一个 `tests` 目录，并编写第一个端到端的 `.mo` 测试文件。编写一个简单的脚本来运行编译器并使用 `FileCheck` 验证生成的IR或汇编输出。
+  * **验证:** 确保测试脚本可以自动运行并通过。CI/CD流水线可以从这里开始构建。
 
-### Commit 16: 函数调用优化
-**目标**: 优化函数调用性能
-```cpp
-// 尾调用优化
-// 内联候选识别  
-// 调用约定优化
-```
-**测试**: `tests/call_optimization_test.cc`
+---
 
-### Commit 17: 错误处理和诊断
-**目标**: 完善错误报告系统
-```cpp
-// 代码生成错误诊断
-// 源码位置映射
-// 详细错误消息
-```
-**测试**: `tests/error_handling_test.cc`
+### **Phase 4: 功能扩展与优化 (Feature Expansion & Optimization)**
 
-### Commit 18: 优化通道
-**目标**: 基本代码优化
-```cpp
-// 死代码消除
-// 常量传播  
-// 简单优化
-```
-**测试**: `tests/optimization_test.cc`
+**目标：** 在稳固的架构上添加新的语言特性和优化。
 
-### Commit 19: 完整编译器功能
-**目标**: 生产级编译器特性
-```cpp
-// 命令行选项解析
-// 多文件编译
-// 链接器接口
-```
-**测试**: `tests/compiler_integration_test.cc`
+* **Commit 4.1: 添加 `for` 循环支持**
+  * **任务:** 在 `Parser` 中添加对C风格 `for (init; cond; step)` 循环的支持。在 `TypeChecker` 和 `IRGenerator` 中实现相应的语义分析和IR生成（通常会将其“降级”为 `while` 循环的形式）。
+  * **验证:** 编写使用 `for` 循环的测试用例，并验证生成的IR和汇编。
 
-## 测试策略
+* **Commit 4.2: 实现第一个IR优化遍 - 常量折叠**
+  * **任务:** 创建一个 `ConstantFoldingPass`。遍历函数中的所有指令，如果一个指令的所有操作数都是常量，就在编译期直接计算出结果，并用结果常量替换掉该指令的所有用法。
+  * **验证:** 编写测试用例，如 `let a = 1 + 2;`，验证优化后的IR中，`a` 直接被常量 `3` 替代。
 
-### 单元测试结构
-```
-tests/
-├── codegen/           # 代码生成组件测试
-├── targets/           # Target实现测试  
-├── integration/       # 集成测试
-└── e2e/              # 端到端测试
-```
+* **Commit 4.3: 完善调用约定 (ABI)**
+  * **任务:** 在 `IRGenerator` 和指令选择器中，完整地实现参数通过栈传递的逻辑。处理超过寄存器数量的参数。
+  * **验证:** 编写一个拥有超过8个参数的函数，并验证生成的汇编代码中，参数被正确地压入栈中，并在被调用函数中被正确地读取。
 
-### 测试数据
-```
-tests/fixtures/
-├── simple_programs/   # 简单测试程序
-├── ir_samples/       # 示例IR代码
-└── expected_output/  # 期望输出
-```
-
-### CI/CD集成
-- 每个commit必须通过所有现有测试
-- 新功能必须有对应测试覆盖
-- 测试覆盖率维持在85%以上
-
-## 验收标准
-
-### 最终目标测试程序
-```mo
-// examples/fibonacci.mo  
-fn fibonacci(n: int) -> int {
-    if n <= 1 {
-        return n;
-    }
-    return fibonacci(n-1) + fibonacci(n-2);
-}
-
-fn main() -> int {
-    let result = fibonacci(10);
-    return result;
-}
-```
-
-### 期望输出
-```bash
-$ ./bazel-bin/src/mo_compiler examples/fibonacci.mo --emit-asm
-=== 解析成功 ===
-=== 类型检查成功 === 
-=== IR生成成功 ===
-=== RISC-V代码生成成功 ===
-
-$ cat fibonacci.s
-.text
-.globl fibonacci
-fibonacci:
-    # ... 生成的RISC-V汇编
-.globl main  
-main:
-    # ... 生成的RISC-V汇编
-```
-
-## 开发时间线
-- **Week 1-2**: Phase 1 (commits 1-5)
-- **Week 3-5**: Phase 2 (commits 6-13)  
-- **Week 6-8**: Phase 3 (commits 14-19)
-- **Week 9**: 测试完善和文档
-
-每个commit预估1-2天开发时间，包含实现和测试。
+这个计划提供了一个从基础重构到功能扩展的清晰路径。每一步都建立在前一步的基础上，确保项目在快速迭代的同时保持高质量和稳定性。祝你编码愉快！
