@@ -51,6 +51,21 @@ public:
     // Get stack alignment requirement
     virtual unsigned getStackAlignment() const = 0;
     
+    // Get minimum stack alignment for function calls
+    virtual unsigned getCallFrameAlignment() const = 0;
+    
+    // Check if type should be passed by value or reference
+    virtual bool shouldPassByValue(Type* type) const = 0;
+    
+    // Get the size of a type according to ABI rules
+    virtual unsigned getTypeSize(Type* type) const = 0;
+    
+    // Get alignment requirement for a type
+    virtual unsigned getTypeAlignment(Type* type) const = 0;
+    
+    // Check if calling convention supports variadic arguments
+    virtual bool supportsVarArgs() const = 0;
+    
     // Create the appropriate calling convention for a target
     static std::unique_ptr<CallingConvention> create(
         CallingConventionID id, 
