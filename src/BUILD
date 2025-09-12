@@ -70,6 +70,7 @@ cc_binary(
         ":ir_printer",
         ":machine",
         ":target_machine_registry",
+        ":constant_folding",
         "//src/reg_alloc:lsra",
     ],
 )
@@ -157,6 +158,14 @@ cc_library(
     srcs = ["analysis/mem2reg.cc"],
     hdrs = ["analysis/mem2reg.h"],
     deps = [":ir", ":ir_builder", ":utils", ":dominator_tree", ":dominance_frontier"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "constant_folding",
+    srcs = ["analysis/constant_folding.cc"],
+    hdrs = ["analysis/constant_folding.h"],
+    deps = [":ir", ":ir_builder", ":utils", ":lexer"],
     visibility = ["//visibility:public"],
 )
 

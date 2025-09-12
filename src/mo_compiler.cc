@@ -12,6 +12,7 @@
 #include "diagnostics.h"
 #include "target_machine.h"
 #include "reg_alloc/lsra.h"
+#include "analysis/constant_folding.h"
 
 using namespace ast;
 
@@ -112,6 +113,35 @@ int main(int argc, char *argv[])
         ir_gen.generate(*program);
         
         std::cout << "IR generation successful" << std::endl;
+
+        // Step 3.5: IR Optimization
+        std::cout << "\n=== IR Optimization ===" << std::endl;
+        size_t total_optimizations = 0;
+        
+        for (const auto& function : module->functions()) {
+            std::cout << "Optimizing function: " << function->name() << std::endl;
+            
+            // Run constant folding pass
+            analysis::ConstantFoldingPass constant_folding(*function);
+            bool changed = constant_folding.run();
+            
+            if (changed) {
+                const auto& stats = constant_folding.getStats();
+                std::cout << "  Constant folding: " << stats.num_binary_ops_folded 
+                         << " binary ops, " << stats.num_unary_ops_folded 
+                         << " unary ops, " << stats.num_cast_ops_folded 
+                         << " cast ops folded" << std::endl;
+                total_optimizations += stats.num_binary_ops_folded + 
+                                      stats.num_unary_ops_folded + 
+                                      stats.num_cast_ops_folded;
+            }
+        }
+        
+        if (total_optimizations > 0) {
+            std::cout << "IR optimization completed: " << total_optimizations << " optimizations applied" << std::endl;
+        } else {
+            std::cout << "IR optimization completed: no optimizations applied" << std::endl;
+        }
 
         // Optionally emit IR
         if (emit_ir) {
