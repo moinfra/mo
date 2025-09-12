@@ -246,35 +246,28 @@ std::vector<unsigned> LinearScanRegisterAllocator::get_allocatable_regs(unsigned
 {
     MO_DEBUG("Getting allocatable registers for vreg %u", vreg);
     
-    // 临时解决方案：对所有虚拟寄存器使用相同的可分配寄存器列表以绕过tri_.get_allocation_order()问题
-    std::vector<unsigned> pregs = {
-        5,  // t0
-        6,  // t1  
-        7,  // t2
-        28, // t3
-        29, // t4
-        30, // t5
-        31, // t6
-        18, // s2
-        19, // s3
-        20, // s4
-        21, // s5
-        22, // s6
-        23, // s7
-        24, // s8
-        25, // s9
-        26, // s10
-        27  // s11
-    };
+    // Get the register class for this virtual register
+    const VRegInfo& vreg_info = mf_.get_vreg_info(vreg);
+    unsigned reg_class_id = vreg_info.register_class_id_;
     
-    // 按使用热度排序
-    std::sort(pregs.begin(), pregs.end(), [&](unsigned a, unsigned b)
-              { 
-                if (phys_reg_states_.count(a) == 0 || phys_reg_states_.count(b) == 0) {
-                    return a < b; // 简单的数值排序作为fallback
-                }
-                return phys_reg_states_.at(a).last_use_pos > phys_reg_states_.at(b).last_use_pos; });
-    MO_DEBUG("Allocatable registers for vreg %u: %zu registers found", vreg, pregs.size());
+    // Use target-specific allocation order
+    std::vector<unsigned> pregs = tri_.get_allocation_order(reg_class_id);
+    
+    // If no allocation order is defined, fall back to allocatable registers list
+    if (pregs.empty()) {
+        pregs = tri_.get_allocatable_regs(reg_class_id);
+    }
+    
+    // Sort by usage hotness (registers used less recently get priority)
+    std::sort(pregs.begin(), pregs.end(), [&](unsigned a, unsigned b) {
+        if (phys_reg_states_.count(a) == 0 || phys_reg_states_.count(b) == 0) {
+            return a < b; // Simple numeric sort as fallback
+        }
+        return phys_reg_states_.at(a).last_use_pos < phys_reg_states_.at(b).last_use_pos; 
+    });
+    
+    MO_DEBUG("Allocatable registers for vreg %u (reg class %u): %zu registers found", 
+             vreg, reg_class_id, pregs.size());
     return pregs;
 }
 
@@ -282,27 +275,28 @@ std::vector<unsigned> LinearScanRegisterAllocator::collect_allocatable_regs() co
 {
     MO_DEBUG("Getting initial allocatable registers");
     
-    // 临时解决方案：直接提供RISC-V可分配寄存器列表以绕过tri_.get_reg_classes()挂起问题
-    std::vector<unsigned> pregs = {
-        5,  // t0
-        6,  // t1  
-        7,  // t2
-        28, // t3
-        29, // t4
-        30, // t5
-        31, // t6
-        18, // s2
-        19, // s3
-        20, // s4
-        21, // s5
-        22, // s6
-        23, // s7
-        24, // s8
-        25, // s9
-        26, // s10
-        27  // s11
-    };
+    std::unordered_set<unsigned> all_pregs;
+    std::unordered_set<unsigned> seen_reg_classes;
     
-    MO_DEBUG("Initial allocatable registers: %zu registers found", pregs.size());
+    // Collect allocatable registers from all register classes used by live ranges
+    for (const auto& [reg, lr] : lra_.get_all_live_ranges()) {
+        if (MachineFunction::is_virtual_reg(reg)) {
+            const VRegInfo& vreg_info = mf_.get_vreg_info(reg);
+            unsigned reg_class_id = vreg_info.register_class_id_;
+            
+            // Only process each register class once
+            if (seen_reg_classes.insert(reg_class_id).second) {
+                auto class_regs = tri_.get_allocatable_regs(reg_class_id);
+                all_pregs.insert(class_regs.begin(), class_regs.end());
+                MO_DEBUG("Added %zu registers from register class %u", class_regs.size(), reg_class_id);
+            }
+        }
+    }
+    
+    std::vector<unsigned> pregs(all_pregs.begin(), all_pregs.end());
+    std::sort(pregs.begin(), pregs.end()); // Sort for consistent ordering
+    
+    MO_DEBUG("Initial allocatable registers: %zu registers found from %zu register classes", 
+             pregs.size(), seen_reg_classes.size());
     return pregs;
 }

@@ -193,3 +193,8 @@ cc_binary(
     name = "test_lsra_simple",
     srcs = ["test_lsra_simple.cc"],
 )
+
+cc_binary(
+    name = "test_lsra_decoupled",
+    srcs = ["test_lsra_decoupled.cc"],
+)
