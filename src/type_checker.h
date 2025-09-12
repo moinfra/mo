@@ -60,6 +60,11 @@ protected:
             diagnostics_->add_warning(ss.str());
         }
     }
+    
+    // Helper method for error recovery
+    ast::TypePtr create_error_type() const {
+        return std::make_unique<ast::ErrorType>();
+    }
 
     // Type system helpers
     bool types_equal(const ast::Type &t1, const ast::Type &t2) const;

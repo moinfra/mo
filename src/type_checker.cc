@@ -172,6 +172,8 @@ void TypeChecker::visit(CastExpr &expr)
     if (!expr.expr->type || !expr.target_type)
     {
         add_error("Invalid cast expression");
+        expr.type = create_error_type();
+        expr.expr_category = Expr::Category::RValue;
         return;
     }
 
@@ -221,6 +223,8 @@ void TypeChecker::visit(AddressOfExpr &expr)
     if (expr.operand->expr_category != Expr::Category::LValue)
     {
         add_error("Cannot take address of rvalue");
+        expr.type = create_error_type();
+        expr.expr_category = Expr::Category::RValue;
         return;
     }
 
@@ -236,6 +240,8 @@ void TypeChecker::visit(DerefExpr &expr)
     if (expr.operand->type->kind() != Type::Kind::Pointer)
     {
         add_error("Dereference of non-pointer type");
+        expr.type = create_error_type();
+        expr.expr_category = Expr::Category::RValue; // Could be LValue, but safer to use RValue in error case
         return;
     }
 
@@ -257,7 +263,7 @@ void TypeChecker::visit(VariableExpr &expr)
     {
         add_error("Undefined symbol '" + expr.identifier + "'");
         MO_DEBUG("Undefined symbol: %s", expr.identifier.c_str());
-        expr.type = Type::create_placeholder();
+        expr.type = create_error_type(); // Use ErrorType instead of placeholder for better error recovery
     }
 }
 

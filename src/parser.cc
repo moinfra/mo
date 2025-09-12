@@ -1214,3 +1214,31 @@ GlobalDecl Parser::parse_global_decl()
     }
     return decl;
 }
+
+//===----------------------------------------------------------------------===//
+// Error Recovery
+//===----------------------------------------------------------------------===//
+
+void Parser::report_error(const std::string& message)
+{
+    std::string error_msg = "Parser error: " + message;
+    errors_.push_back(error_msg);
+}
+
+bool Parser::is_declaration_keyword(TokenType type)
+{
+    return type == TokenType::Fn ||
+           type == TokenType::Struct ||
+           type == TokenType::Let ||
+           type == TokenType::Const ||
+           type == TokenType::Impl;
+}
+
+bool Parser::is_synchronization_point(TokenType type)
+{
+    return type == TokenType::LBrace ||  // Start of block
+           type == TokenType::RBrace ||  // End of block
+           type == TokenType::If ||      // Control flow
+           type == TokenType::While ||
+           type == TokenType::Return;
+}

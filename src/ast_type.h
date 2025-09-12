@@ -817,4 +817,17 @@ namespace ast
         Qualifier qualifiers_;
         TypePtr base_;
     };
+
+    //===----------------------------------------------------------------------===//
+    //                             Error Type (for error recovery)
+    //===----------------------------------------------------------------------===//
+    class ErrorType : public Type {
+    public:
+        Kind kind() const noexcept override { return Kind::Placeholder; }  // Use existing placeholder
+        TypePtr clone() const override { return std::make_unique<ErrorType>(); }
+        bool equals(const Type* other) const noexcept override { 
+            return dynamic_cast<const ErrorType*>(other) != nullptr; 
+        }
+        std::string to_string() const override { return "<error>"; }
+    };
 } // namespace ast

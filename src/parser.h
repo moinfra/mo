@@ -120,6 +120,10 @@ private:
     ast::ExprPtr parse_member_access(ast::ExprPtr left);
     ast::ExprPtr parse_array_access(ast::ExprPtr left);
 
+    // Error recovery methods  
+    void report_error(const std::string& message);
+    bool is_declaration_keyword(TokenType type);
+    bool is_synchronization_point(TokenType type);
 };
 
 struct ParseError : std::exception
