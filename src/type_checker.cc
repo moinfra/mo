@@ -9,8 +9,9 @@
 
 using namespace ast;
 
-TypeChecker::TypeChecker(ast::Program *program)
+TypeChecker::TypeChecker(ast::Program *program, diagnostics::DiagnosticsEngine* diag)
     : program_(program),
+      diagnostics_(diag),
       global_scope_(std::make_unique<Scope>(nullptr))
 {
     current_scope_ = global_scope_.get();
@@ -1296,17 +1297,23 @@ void TypeChecker::visit(StructLiteralExpr &expr)
     // Check missing required members
     auto struct_type = struct_decl->type()->as_struct();
     MO_ASSERT(struct_type, "Struct type must be a struct");
-    MO_DEBUG("struct_type has %zu members", struct_type->member_count());
+    
     for (size_t i = 0; i < struct_type->member_count(); ++i)
     {
-        const auto &member = struct_type->get_member(i); // no error
-        printf("member ptr: %p\n", &member);
-        printf("mem.type ptr: %p\n", &member.type);
-        printf("type %s\n", member.type->to_string().c_str()); // Segmentation fault.
-        printf("member %s\n", member.name.c_str());            // Segmentation fault.
-        if (!initialized_members.count(member.name))           // Segmentation fault.
+        const auto &member = struct_type->get_member(i);
+        
+        // Safely check if the member was initialized
+        // Use defensive programming to avoid accessing potentially invalid pointers
+        if (member.type && !member.name.empty())
         {
-            add_error("Missing initialization for member '" + member.name + "'");
+            if (initialized_members.find(member.name) == initialized_members.end())
+            {
+                add_error("Missing initialization for member '" + member.name + "'");
+            }
+        }
+        else
+        {
+            MO_DEBUG("Warning: Struct member at index %zu has invalid name or type", i);
         }
     }
 

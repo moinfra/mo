@@ -9,6 +9,7 @@
 #include "ir_generator.h"
 #include "ir_printer.h"
 #include "machine.h"
+#include "diagnostics.h"
 #include "targets/riscv_target.h"
 #include "targets/riscv_instruction_selector.h"
 #include "targets/riscv_assembly_emitter.h"
@@ -88,13 +89,25 @@ int main(int argc, char *argv[])
         }
         std::cout << "Parse successful" << std::endl;
 
-        // Step 2: Type checking
+        // Step 2: Type checking with diagnostics
         std::cout << "\n=== Type Checking ===" << std::endl;
-        TypeChecker type_checker(program.get());
+        diagnostics::DiagnosticsEngine diagnostics;
+        diagnostics.set_current_file(filename);
+        
+        TypeChecker type_checker(program.get(), &diagnostics);
         auto type_result = type_checker.check();
         
-        // Check for type errors (need to check the actual interface)
-        std::cout << "Type check completed" << std::endl;
+        // Print all diagnostics
+        if (diagnostics.has_errors() || diagnostics.has_warnings()) {
+            diagnostics.print_all();
+        }
+        
+        if (diagnostics.has_errors()) {
+            std::cerr << "\nType checking failed with " << diagnostics.error_count() << " error(s)." << std::endl;
+            return 1;
+        }
+        
+        std::cout << "Type check completed successfully" << std::endl;
 
         // Step 3: IR Generation
         std::cout << "\n=== IR Generation ===" << std::endl;

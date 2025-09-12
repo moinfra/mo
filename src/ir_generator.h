@@ -7,13 +7,15 @@
 #include <unordered_map>
 
 #include "ast.h"
-#include "ir_builder.h"
+#include "ir_builder.h" 
 #include "ir_scope.h"
+#include "type_descriptor.h"
 
 class IRGenerator
 {
 public:
     explicit IRGenerator(Module *module);
+    explicit IRGenerator(Module *module, std::unique_ptr<ir_types::TypeDescriptorFactory> factory);
     ~IRGenerator();
     void generate(const ast::Program &program);
 
@@ -44,9 +46,18 @@ protected:
     Value *handle_conversion(Value *val, Type *target_type, bool is_explicit = false);
 
     std::unordered_map<const ast::Type *, Type *> type_cache_;
+    
+    // Type descriptor factory for AST -> descriptor conversion
+    std::unique_ptr<ir_types::TypeDescriptorFactory> type_factory_;
 
     bool struct_matches_ir(const StructType *ir_struct, const ast::StructType &ast_struct);
+    
+    // Old method - to be phased out
     Type *convert_type(const ast::Type &ast_type);
+    
+    // New method - uses type descriptors instead of AST types directly
+    Type *convert_type_from_descriptor(const ir_types::TypeDescriptor &desc);
+    
     Type *dominant_type(Type *t1, Type *t2);
     void validate_receiver_type(const ast::FunctionDecl &method,
                                 StructType *expected_type);

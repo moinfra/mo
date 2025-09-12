@@ -8,6 +8,7 @@
 
 #include "ast.h"
 #include "ast_scope.h"
+#include "diagnostics.h"
 
 class TypeChecker
 {
@@ -15,16 +16,18 @@ public:
     struct TypeCheckResult
     {
         bool ok;
-        std::vector<std::string> errors;
+        std::vector<std::string> errors; // Deprecated - use DiagnosticsEngine
     };
 
-    explicit TypeChecker(ast::Program *program = nullptr);
+    explicit TypeChecker(ast::Program *program = nullptr, diagnostics::DiagnosticsEngine* diag = nullptr);
     void set_program(ast::Program *program) { program_ = program; }
+    void set_diagnostics(diagnostics::DiagnosticsEngine* diag) { diagnostics_ = diag; }
     TypeCheckResult check();
 
 protected:
     ast::Program *program_;
-    mutable std::vector<std::string> errors_;
+    mutable std::vector<std::string> errors_; // Deprecated - for backward compatibility
+    diagnostics::DiagnosticsEngine* diagnostics_;
     std::unique_ptr<ast::Scope> global_scope_;
     ast::Scope *current_scope_ = nullptr;
     ast::Type *current_return_type_ = nullptr;
@@ -32,12 +35,30 @@ protected:
 
     void push_scope();
     void pop_scope();
+    
     template <typename... Args>
     void add_error(const Args &...args) const
     {
         std::stringstream ss;
         (ss << ... << args); // Fold expression to handle multiple arguments
-        errors_.push_back(ss.str());
+        std::string msg = ss.str();
+        
+        // Use diagnostics engine if available, otherwise fall back to old method
+        if (diagnostics_) {
+            diagnostics_->add_error(msg);
+        } else {
+            errors_.push_back(msg);
+        }
+    }
+    
+    template <typename... Args>
+    void add_warning(const Args &...args) const
+    {
+        if (diagnostics_) {
+            std::stringstream ss;
+            (ss << ... << args);
+            diagnostics_->add_warning(ss.str());
+        }
     }
 
     // Type system helpers

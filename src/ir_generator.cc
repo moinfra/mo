@@ -1,9 +1,19 @@
 #include "ir_generator.h"
+#include "ast_type_descriptor_factory.h"
 
 IRGenerator::IRGenerator(Module *module)
     : module_(module), builder_(module)
 {
     // sym_table_stack_.emplace_back(); // Global scope
+    current_scope_ = new Scope(nullptr);
+    
+    // Use default AST type descriptor factory
+    type_factory_ = std::make_unique<ASTTypeDescriptorFactory>();
+}
+
+IRGenerator::IRGenerator(Module *module, std::unique_ptr<ir_types::TypeDescriptorFactory> factory)
+    : module_(module), builder_(module), type_factory_(std::move(factory))
+{
     current_scope_ = new Scope(nullptr);
 }
 
@@ -187,6 +197,18 @@ Type *IRGenerator::convert_type(const ast::Type &ast_type)
     {
         return it->second;
     }
+    
+    // Use the new type descriptor approach
+    if (type_factory_) {
+        auto descriptor = type_factory_->create_descriptor(ast_type);
+        if (descriptor) {
+            auto ir_type = convert_type_from_descriptor(*descriptor);
+            type_cache_[&ast_type] = ir_type;
+            return ir_type;
+        }
+    }
+    
+    // Fallback to old implementation for now...
 
     Type *ir_type = nullptr;
     switch (ast_type.kind())
@@ -326,6 +348,129 @@ Type *IRGenerator::convert_type(const ast::Type &ast_type)
 
     type_cache_[&ast_type] = ir_type;
 
+    return ir_type;
+}
+
+Type *IRGenerator::convert_type_from_descriptor(const ir_types::TypeDescriptor &desc)
+{
+    Type *ir_type = nullptr;
+    
+    switch (desc.kind) {
+        case ir_types::TypeDescriptor::Kind::Void:
+            ir_type = module_->get_void_type();
+            break;
+            
+        case ir_types::TypeDescriptor::Kind::Integer:
+            ir_type = module_->get_integer_type(desc.bit_width, desc.is_signed);
+            break;
+            
+        case ir_types::TypeDescriptor::Kind::Float:
+            ir_type = module_->get_float_type(desc.bit_width);
+            break;
+            
+        case ir_types::TypeDescriptor::Kind::Pointer:
+            if (desc.element_type) {
+                Type *pointee_type = convert_type_from_descriptor(*desc.element_type);
+                ir_type = module_->get_pointer_type(pointee_type);
+            } else {
+                MO_ERROR("Pointer type descriptor missing element type");
+                ir_type = module_->get_integer_type(32); // fallback
+            }
+            break;
+            
+        case ir_types::TypeDescriptor::Kind::Array:
+            if (desc.element_type) {
+                Type *elem_type = convert_type_from_descriptor(*desc.element_type);
+                ir_type = module_->get_array_type(elem_type, desc.array_size);
+            } else {
+                MO_ERROR("Array type descriptor missing element type");
+                ir_type = module_->get_integer_type(32); // fallback
+            }
+            break;
+            
+        case ir_types::TypeDescriptor::Kind::Struct: {
+            if (!desc.name.empty()) {
+                // Named struct - check if already exists
+                if (auto existing = module_->try_get_named_global_type(desc.name)) {
+                    if (existing->is_opaque() && !desc.members.empty()) {
+                        // Fill in opaque struct members
+                        std::vector<MemberInfo> member_infos;
+                        for (const auto &member : desc.members) {
+                            if (member.type) {
+                                member_infos.push_back(MemberInfo(
+                                    member.name, 
+                                    convert_type_from_descriptor(*member.type)
+                                ));
+                            }
+                        }
+                        existing->set_body(member_infos);
+                    }
+                    ir_type = existing;
+                } else {
+                    // Create new struct
+                    std::vector<MemberInfo> member_infos;
+                    for (const auto &member : desc.members) {
+                        if (member.type) {
+                            member_infos.push_back(MemberInfo(
+                                member.name,
+                                convert_type_from_descriptor(*member.type)
+                            ));
+                        }
+                    }
+                    ir_type = module_->get_struct_type(desc.name, member_infos);
+                }
+            } else {
+                // Anonymous struct
+                std::vector<MemberInfo> member_infos;
+                for (const auto &member : desc.members) {
+                    if (member.type) {
+                        member_infos.push_back(MemberInfo(
+                            member.name,
+                            convert_type_from_descriptor(*member.type)
+                        ));
+                    }
+                }
+                ir_type = module_->get_struct_type_anonymous(member_infos);
+            }
+            break;
+        }
+        
+        case ir_types::TypeDescriptor::Kind::Function: {
+            std::vector<Type *> param_types;
+            for (const auto &param : desc.param_types) {
+                if (param) {
+                    param_types.push_back(convert_type_from_descriptor(*param));
+                }
+            }
+            
+            Type *return_type = desc.return_type 
+                ? convert_type_from_descriptor(*desc.return_type)
+                : module_->get_void_type();
+                
+            ir_type = module_->get_function_type(return_type, param_types);
+            break;
+        }
+        
+        case ir_types::TypeDescriptor::Kind::Qualified:
+            // Qualifiers are transparent to IR - just convert the base type
+            if (desc.element_type) {
+                ir_type = convert_type_from_descriptor(*desc.element_type);
+            } else {
+                MO_ERROR("Qualified type descriptor missing base type");
+                ir_type = module_->get_integer_type(32); // fallback
+            }
+            break;
+            
+        case ir_types::TypeDescriptor::Kind::Placeholder:
+            ir_type = module_->get_integer_type(32);
+            break;
+            
+        default:
+            MO_ERROR("Unsupported type descriptor kind");
+            ir_type = module_->get_integer_type(32); // fallback
+            break;
+    }
+    
     return ir_type;
 }
 

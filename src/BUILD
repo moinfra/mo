@@ -24,10 +24,16 @@ cc_library(
 )
 
 cc_library(
+    name = "diagnostics",
+    hdrs = ["diagnostics.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "type_checker",
     srcs = ["type_checker.cc", "ast.cc", "ast_type.cc", "ast_scope.cc"],
     hdrs = ["type_checker.h", "ast.h", "ast_type.h", "ast_scope.h"],
-    deps = [":lexer"],
+    deps = [":lexer", ":diagnostics"],
     visibility = ["//visibility:public"],
 )
 
@@ -59,6 +65,7 @@ cc_binary(
     deps = [
         ":parser",
         ":type_checker", 
+        ":diagnostics",
         ":ir_generator",
         ":ir_printer",
         ":machine",
@@ -89,10 +96,24 @@ cc_library(
 )
 
 cc_library(
+    name = "type_descriptor",
+    hdrs = ["type_descriptor.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "ast_type_descriptor_factory", 
+    srcs = ["ast_type_descriptor_factory.cc"],
+    hdrs = ["ast_type_descriptor_factory.h"],
+    deps = [":type_descriptor", ":parser", ":utils"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "ir_generator",
     srcs = ["ir_generator.cc", "ir_scope.cc"],
     hdrs = ["ir_generator.h", "ir_scope.h"],
-    deps = [":parser", ":ir_builder"],
+    deps = [":parser", ":ir_builder", ":type_descriptor", ":ast_type_descriptor_factory"],
     visibility = ["//visibility:public"],
 )
 
