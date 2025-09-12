@@ -69,13 +69,8 @@ cc_binary(
         ":ir_generator",
         ":ir_printer",
         ":machine",
+        ":target_machine_registry",
         "//src/reg_alloc:lsra",
-        "//src/targets:riscv_target",
-        "//src/targets:riscv_instruction_selector",
-        "//src/targets:riscv_assembly_emitter",
-        "//src/targets:arm64_target",
-        "//src/targets:arm64_instruction_selector",
-        "//src/targets:arm64_assembly_emitter",
     ],
 )
 
@@ -197,4 +192,49 @@ cc_binary(
 cc_binary(
     name = "test_lsra_decoupled",
     srcs = ["test_lsra_decoupled.cc"],
+)
+
+cc_library(
+    name = "target_machine",
+    hdrs = ["target_machine.h"],
+    deps = [":machine"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "target_machine_registry",
+    srcs = ["target_machine_registry.cc"],
+    hdrs = ["target_machine.h"],
+    deps = [
+        ":target_machine",
+        ":riscv_target_machine",
+        ":arm64_target_machine",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "riscv_target_machine",
+    srcs = ["riscv_target_machine.cc"],
+    hdrs = ["riscv_target_machine.h"],
+    deps = [
+        ":target_machine",
+        "//src/targets:riscv_target",
+        "//src/targets:riscv_instruction_selector",
+        "//src/targets:riscv_assembly_emitter",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "arm64_target_machine",
+    srcs = ["arm64_target_machine.cc"],
+    hdrs = ["arm64_target_machine.h"],
+    deps = [
+        ":target_machine",
+        "//src/targets:arm64_target",
+        "//src/targets:arm64_instruction_selector",
+        "//src/targets:arm64_assembly_emitter",
+    ],
+    visibility = ["//visibility:public"],
 )

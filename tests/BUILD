@@ -243,3 +243,32 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "target_machine_integration_test",
+    srcs = ["target_machine_integration_test.cc"],
+    copts = ["-DNDEBUG"],
+    deps = [
+        "//src:ir",
+        "//src:ir_builder",
+        "//src:machine",
+        "//src:target_machine_registry",
+        "//src/reg_alloc:lsra",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "compiler_end_to_end_test",
+    srcs = ["compiler_end_to_end_test.cc"],
+    copts = ["-DNDEBUG"],
+    deps = [
+        "//src:parser",
+        "//src:type_checker",
+        "//src:ir_generator",
+        "//src:diagnostics",
+        "//src:target_machine_registry",
+        "//src/reg_alloc:lsra",
+        "@googletest//:gtest_main",
+    ],
+)
