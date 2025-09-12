@@ -40,6 +40,7 @@ private:
     std::string visit(const ast::ReturnStmt &stmt);
     std::string visit(const ast::IfStmt &stmt);
     std::string visit(const ast::WhileStmt &stmt);
+    std::string visit(const ast::ForStmt &stmt);
     std::string visit(const ast::BreakStmt &stmt);
     std::string visit(const ast::ContinueStmt &stmt);
     std::string visit(const ast::ExprStmt &stmt);

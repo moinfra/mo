@@ -939,6 +939,7 @@ ExprPtr Parser::parse_unary(int min_precedence)
 
 StmtPtr Parser::parse_statement()
 {
+    MO_DEBUG("DEBUG: parse_statement() called with token: %s", token_type_to_string(current_.type).c_str());
     if (current_.type == TokenType::Let || current_.type == TokenType::Const)
     {
         VarDeclStmt stmt = parse_var_decl();
@@ -955,6 +956,26 @@ StmtPtr Parser::parse_statement()
     else if (current_.type == TokenType::While)
     {
         return parse_while();
+    }
+    else if (current_.type == TokenType::For)
+    {
+        return parse_for();
+    }
+    else if (current_.type == TokenType::LBrace)
+    {
+        return parse_block();
+    }
+    else if (current_.type == TokenType::Break)
+    {
+        advance(); // Move past 'break'
+        consume(TokenType::Semicolon, "Expect ';' after 'break'");
+        return std::make_unique<BreakStmt>();
+    }
+    else if (current_.type == TokenType::Continue)
+    {
+        advance(); // Move past 'continue' 
+        consume(TokenType::Semicolon, "Expect ';' after 'continue'");
+        return std::make_unique<ContinueStmt>();
     }
     else
     {
@@ -999,6 +1020,45 @@ StmtPtr Parser::parse_while()
     consume(TokenType::RParen, "Expect ')' after condition.");
     StmtPtr body = parse_statement();
     return std::make_unique<WhileStmt>(std::move(condition), std::move(body));
+}
+
+StmtPtr Parser::parse_for()
+{
+    MO_DEBUG("DEBUG: parse_for() called");
+    advance(); // Move past the 'for' keyword
+    consume(TokenType::LParen, "Expect '(' after 'for'.");
+    
+    // Parse init statement (可以是变量声明或表达式语句)
+    StmtPtr init = nullptr;
+    if (current_.type == TokenType::Let) {
+        auto var_decl = parse_var_decl();
+        init = std::make_unique<VarDeclStmt>(std::move(var_decl));
+    } else if (current_.type != TokenType::Semicolon) {
+        auto expr = parse_expr();
+        consume(TokenType::Semicolon, "Expect ';' after for loop init expression");
+        init = std::make_unique<ExprStmt>(std::move(expr));
+    } else {
+        advance(); // Skip the semicolon for empty init
+    }
+    
+    // Parse condition expression (optional)
+    ExprPtr condition = nullptr;
+    if (current_.type != TokenType::Semicolon) {
+        condition = parse_expr();
+    }
+    consume(TokenType::Semicolon, "Expect ';' after for loop condition.");
+    
+    // Parse step expression (optional)
+    ExprPtr step = nullptr;
+    if (current_.type != TokenType::RParen) {
+        step = parse_expr();
+    }
+    consume(TokenType::RParen, "Expect ')' after for loop clauses.");
+    
+    // Parse loop body
+    StmtPtr body = parse_statement();
+    
+    return std::make_unique<ForStmt>(std::move(init), std::move(condition), std::move(step), std::move(body));
 }
 
 VarDeclStmt Parser::parse_var_decl()
@@ -1240,5 +1300,6 @@ bool Parser::is_synchronization_point(TokenType type)
            type == TokenType::RBrace ||  // End of block
            type == TokenType::If ||      // Control flow
            type == TokenType::While ||
+           type == TokenType::For ||
            type == TokenType::Return;
 }

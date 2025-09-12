@@ -101,6 +101,7 @@ private:
     ast::StmtPtr parse_return();
     ast::StmtPtr parse_if();
     ast::StmtPtr parse_while();
+    ast::StmtPtr parse_for();
     std::unique_ptr<ast::BlockStmt> parse_block();
     ast::ExprPtr parse_function_pointer_expr();
     ast::ExprPtr parse_struct_literal(std::string name = "");

@@ -112,6 +112,7 @@ protected:
     void visit(ast::BlockStmt &stmt);
     void visit(ast::IfStmt &stmt);
     void visit(ast::WhileStmt &stmt);
+    void visit(ast::ForStmt &stmt);
     void visit(ast::BreakStmt &stmt);
     void visit(ast::ContinueStmt &stmt);
     template <typename T>

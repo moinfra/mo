@@ -406,6 +406,30 @@ string ASTPrinter::visit(const WhileStmt &stmt)
     return "while (" + print(*stmt.condition) + ") " + print(*stmt.body);
 }
 
+string ASTPrinter::visit(const ForStmt &stmt)
+{
+    string result = "for (";
+    
+    if (stmt.init) {
+        result += print(*stmt.init);
+        // Remove trailing semicolon if present for cleaner output
+        if (result.back() == ';') result.pop_back();
+    }
+    result += "; ";
+    
+    if (stmt.condition) {
+        result += print(*stmt.condition);
+    }
+    result += "; ";
+    
+    if (stmt.step) {
+        result += print(*stmt.step);
+    }
+    
+    result += ") " + print(*stmt.body);
+    return result;
+}
+
 string ASTPrinter::visit(const BreakStmt &stmt)
 {
     return "break;";

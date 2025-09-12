@@ -1418,6 +1418,40 @@ void TypeChecker::visit(WhileStmt &stmt)
     }
 }
 
+void TypeChecker::visit(ForStmt &stmt)
+{
+    // Create new scope for the for loop
+    push_scope();
+    
+    // Check init statement (if present)
+    if (stmt.init) {
+        check_stmt(*stmt.init);
+    }
+    
+    // Check condition expression (if present)
+    if (stmt.condition) {
+        check_expr(*stmt.condition);
+        // Ensure the condition is of a numeric type (int or float)
+        if (stmt.condition->type) {
+            is_valid_cond_type(*stmt.condition->type);
+        }
+    }
+    
+    // Check step expression (if present)  
+    if (stmt.step) {
+        check_expr(*stmt.step);
+    }
+    
+    // Enter loop context and check body
+    loop_depth_++;
+    check_stmt(*stmt.body);
+    loop_depth_--;
+    assert(loop_depth_ >= 0);
+    
+    // Pop the for loop scope
+    pop_scope();
+}
+
 void TypeChecker::visit(IfStmt &stmt)
 {
     // Check the condition expression

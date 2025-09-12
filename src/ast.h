@@ -391,6 +391,18 @@ namespace ast
             : condition(std::move(condition)), body(std::move(body)) {}
     };
 
+    struct ForStmt : Statement
+    {
+        StmtPtr init;        // 初始化语句 (例如: let i = 0)
+        ExprPtr condition;   // 条件表达式 (例如: i < 10)  
+        ExprPtr step;        // 步进表达式 (例如: i = i + 1)
+        StmtPtr body;        // 循环体
+
+        ForStmt(StmtPtr init, ExprPtr condition, ExprPtr step, StmtPtr body)
+            : init(std::move(init)), condition(std::move(condition)), 
+              step(std::move(step)), body(std::move(body)) {}
+    };
+
     struct BreakStmt : Statement
     {
     };

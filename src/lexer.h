@@ -43,6 +43,8 @@ enum class TokenType
     Else,
     While,
     For,
+    Break,
+    Continue,
     // Identifiers
     Identifier,
     // Literals
@@ -131,6 +133,8 @@ const std::unordered_map<std::string, TokenType> keywords = {
     {"else", TokenType::Else},
     {"while", TokenType::While},
     {"for", TokenType::For},
+    {"break", TokenType::Break},
+    {"continue", TokenType::Continue},
 };
 
 struct Token

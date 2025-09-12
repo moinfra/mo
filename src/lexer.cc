@@ -53,6 +53,10 @@ std::string token_type_to_string(TokenType type)
         return "while";
     case TokenType::For:
         return "for";
+    case TokenType::Break:
+        return "break";
+    case TokenType::Continue:
+        return "continue";
     case TokenType::Identifier:
         return "<id>";
     case TokenType::IntegerLiteral:

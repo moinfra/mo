@@ -737,6 +737,10 @@ void IRGenerator::generate_stmt(const ast::Statement &stmt)
     {
         handle_loop(*while_stmt);
     }
+    else if (auto for_stmt = dynamic_cast<const ast::ForStmt *>(&stmt))
+    {
+        handle_for_loop(*for_stmt);
+    }
     else if (auto return_stmt = dynamic_cast<const ast::ReturnStmt *>(&stmt))
     {
         handle_return(*return_stmt);
@@ -975,6 +979,69 @@ void IRGenerator::handle_loop(const ast::WhileStmt &loop)
     // Cleanup
     builder_.set_insert_point(end_bb);
     pop_loop();
+}
+
+void IRGenerator::handle_for_loop(const ast::ForStmt &for_loop)
+{
+    // For loop structure:
+    // for (init; condition; step) body
+    // 
+    // Desugared to:
+    //   init;
+    //   while (condition) {
+    //       body;
+    //       step;
+    //   }
+
+    // Create new scope for the for loop variables
+    push_scope();
+
+    // Generate init statement if present
+    if (for_loop.init) {
+        generate_stmt(*for_loop.init);
+    }
+
+    // Create basic blocks
+    BasicBlock *cond_bb = current_func_->create_basic_block("for.cond");
+    BasicBlock *body_bb = current_func_->create_basic_block("for.body");
+    BasicBlock *step_bb = current_func_->create_basic_block("for.step");  
+    BasicBlock *end_bb = current_func_->create_basic_block("for.end");
+
+    // Setup loop context - continue jumps to step, break jumps to end
+    push_loop(step_bb, end_bb);
+
+    // Jump to condition check
+    builder_.create_br(cond_bb);
+
+    // Condition block
+    builder_.set_insert_point(cond_bb);
+    if (for_loop.condition) {
+        Value *cond_val = generate_expr(*for_loop.condition);
+        Value *cond = handle_conversion(cond_val, module_->get_boolean_type());
+        builder_.create_cond_br(cond, body_bb, end_bb);
+    } else {
+        // No condition means infinite loop (unless break is used)
+        builder_.create_br(body_bb);
+    }
+
+    // Body block
+    builder_.set_insert_point(body_bb);
+    generate_stmt(*for_loop.body);
+    builder_.create_br(step_bb);
+
+    // Step block (where continue lands)
+    builder_.set_insert_point(step_bb);
+    if (for_loop.step) {
+        generate_expr(*for_loop.step); // Discard return value
+    }
+    builder_.create_br(cond_bb); // Loop back to condition
+
+    // End block (where break lands)
+    builder_.set_insert_point(end_bb);
+    pop_loop();
+    
+    // Pop the for loop scope
+    pop_scope();
 }
 
 void IRGenerator::handle_expr_stmt(const ast::ExprStmt &stmt)

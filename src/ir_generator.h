@@ -87,6 +87,7 @@ protected:
     void handle_var_decl(const ast::VarDeclStmt &decl);
     void handle_if(const ast::IfStmt &if_stmt);
     void handle_loop(const ast::WhileStmt &loop);
+    void handle_for_loop(const ast::ForStmt &for_loop);
     void handle_expr_stmt(const ast::ExprStmt &stmt);
     void handle_break(const ast::BreakStmt &);
     void handle_continue(const ast::ContinueStmt &);
