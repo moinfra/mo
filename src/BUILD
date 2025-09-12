@@ -188,3 +188,8 @@ cc_binary(
     srcs = ["test_mem2reg_simple.cc"],
     deps = [":mem2reg"],
 )
+
+cc_binary(
+    name = "test_lsra_simple",
+    srcs = ["test_lsra_simple.cc"],
+)

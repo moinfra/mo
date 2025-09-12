@@ -32,70 +32,44 @@ void LinearScanRegisterAllocator::initialize()
 RegAllocResult LinearScanRegisterAllocator::allocate_registers()
 {
     MO_DEBUG("Starting register allocation.");
-    std::cout << "LSRA: About to initialize" << std::endl;
     initialize();
-    std::cout << "LSRA: Initialized with " << unhandled_.size() << " unhandled ranges" << std::endl;
     
     if (unhandled_.empty()) {
-        std::cout << "LSRA: No virtual registers to allocate, returning success" << std::endl;
+        MO_DEBUG("No virtual registers to allocate, returning success");
         RegAllocResult result;
         result.successful = true;
         return result;
     }
     
     RegAllocResult result;
-
-    int max_iterations = 100; // 降低最大迭代次数进行调试
-    int iteration_count = 0;
     
-    std::cout << "LSRA: Starting main loop" << std::endl;
-    while (!unhandled_.empty() && iteration_count < max_iterations)
+    while (!unhandled_.empty())
     {
-        iteration_count++;
-        std::cout << "LSRA iteration " << iteration_count << ", remaining: " << unhandled_.size() << std::endl;
-        
-        std::cout << "LSRA: Getting top range from unhandled queue" << std::endl;
         auto current_range = unhandled_.top();
-        std::cout << "LSRA: Got current_range for vreg " << current_range->vreg() << std::endl;
-        
-        std::cout << "LSRA: Getting atomized interval" << std::endl;
         LiveInterval current_interval = current_range->atomized_interval();
-        std::cout << "LSRA: Got atomized interval [" << current_interval.start() << ", " << current_interval.end() << ")" << std::endl;
         
         MO_ASSERT(current_interval.parent() == current_range, "Expected atomized interval");
         MO_DEBUG("Processing interval: [%u, %u) for vreg %u", current_interval.start(), current_interval.end(), current_interval.parent()->vreg());
         
-        std::cout << "LSRA: Popping from unhandled queue" << std::endl;
         unhandled_.pop();
-        std::cout << "LSRA: Popped successfully" << std::endl;
 
         // 1. 释放过期区间
-        std::cout << "LSRA: About to call expire_old_intervals" << std::endl;
         expire_old_intervals(current_interval.start());
-        std::cout << "LSRA: expire_old_intervals completed, continuing..." << std::endl;
 
         // 2. 尝试分配物理寄存器
-        std::cout << "LSRA: Checking if range is already allocated" << std::endl;
-        bool is_already_allocated = current_range->is_allocated();
-        std::cout << "LSRA: is_allocated() = " << (is_already_allocated ? "true" : "false") << std::endl;
-        
-        if (is_already_allocated)
+        if (current_range->is_allocated())
         {
             MO_DEBUG("Interval for physical register, skipping.");
-            std::cout << "LSRA: Skipping physical register, adding to active" << std::endl;
             active_.push(current_range);
             continue;
         }
         else 
         {
-            std::cout << "LSRA: About to call allocate_register_for" << std::endl;
             bool allocation_success = allocate_register_for(current_range);
-            std::cout << "LSRA: allocate_register_for returned " << (allocation_success ? "SUCCESS" : "FAILURE") << std::endl;
             
             if (allocation_success)
             {
                 MO_DEBUG("Successfully allocated register for vreg %u", current_range->vreg());
-                std::cout << "LSRA: Successfully allocated, adding to active" << std::endl;
                 active_.push(current_range);
                 continue;
             }
@@ -104,42 +78,34 @@ RegAllocResult LinearScanRegisterAllocator::allocate_registers()
                 MO_DEBUG("Failed to allocate register for vreg %u, attempting to spill.", current_interval.parent()->vreg());
                 // 3. 需要溢出处理
                 LiveRange *spill_candidate = choose_register_to_spill(current_interval.start());
-            if (spill_candidate)
-            {
-                MO_DEBUG("Spilling candidate found: vreg %u", spill_candidate->vreg());
-                spill_live_range(spill_candidate);
-                if (allocate_register_for(current_interval.parent()))
+                if (spill_candidate)
                 {
-                    MO_DEBUG("Successfully allocated register for vreg %u after spilling.", current_interval.parent()->vreg());
-                    active_.push(current_interval.parent());
+                    MO_DEBUG("Spilling candidate found: vreg %u", spill_candidate->vreg());
+                    spill_live_range(spill_candidate);
+                    if (allocate_register_for(current_interval.parent()))
+                    {
+                        MO_DEBUG("Successfully allocated register for vreg %u after spilling.", current_interval.parent()->vreg());
+                        active_.push(current_interval.parent());
+                    }
+                    else
+                    {
+                        MO_DEBUG("Failed to allocate register even after spilling.");
+                        result.successful = false;
+                        result.error_message = "Failed to allocate even after spilling";
+                        return result;
+                    }
                 }
                 else
                 {
-                    MO_DEBUG("Failed to allocate register even after spilling.");
+                    MO_DEBUG("No spill candidate found.");
                     result.successful = false;
-                    result.error_message = "Failed to allocate even after spilling";
+                    result.error_message = "No spill candidate found";
                     return result;
                 }
-            }
-            else
-            {
-                MO_DEBUG("No spill candidate found.");
-                result.successful = false;
-                result.error_message = "No spill candidate found";
-                return result;
-            }
             }
         }
     }
 
-    if (iteration_count >= max_iterations) {
-        std::cout << "LSRA hit max iterations limit!" << std::endl;
-        result.successful = false;
-        result.error_message = "LSRA exceeded maximum iterations";
-        return result;
-    }
-    
-    std::cout << "LSRA completed in " << iteration_count << " iterations" << std::endl;
     MO_DEBUG("Register allocation completed successfully.");
     result.successful = true;
     return result;
@@ -148,36 +114,21 @@ RegAllocResult LinearScanRegisterAllocator::allocate_registers()
 void LinearScanRegisterAllocator::expire_old_intervals(unsigned current_pos)
 {
     MO_DEBUG("Expiring old intervals at position %u", current_pos);
-    std::cout << "LSRA: expire_old_intervals called with pos " << current_pos << std::endl;
-    std::cout << "LSRA: active_.size() = " << active_.size() << std::endl;
     
-    int loop_count = 0;
     while (!active_.empty())
     {
-        loop_count++;
-        std::cout << "LSRA: expire_old_intervals loop " << loop_count << std::endl;
-        
-        if (loop_count > 100) {
-            std::cout << "LSRA: expire_old_intervals infinite loop detected!" << std::endl;
-            break;
-        }
-        
         LiveRange *lr = active_.top();
-        std::cout << "LSRA: Checking vreg " << lr->vreg() << std::endl;
         MO_DEBUG("Checking interval for register: %d", lr->vreg());
         
-        std::cout << "LSRA: Getting atomized interval" << std::endl;
         LiveInterval atomized = lr->atomized_interval();
-        std::cout << "LSRA: Got atomized interval [" << atomized.start() << ", " << atomized.end() << ")" << std::endl;
         
-        bool ended = atomized.end() < current_pos;
-        std::cout << "LSRA: Interval ended? " << (ended ? "YES" : "NO") << std::endl;
+        // Fixed: Use <= instead of < for proper half-open interval [start, end) handling
+        bool ended = atomized.end() <= current_pos;
         
         if (ended)
         {
             // 释放物理寄存器
             MO_DEBUG("Interval for register %d has ended, freeing it.", lr->vreg());
-            std::cout << "LSRA: Freeing interval for vreg " << lr->vreg() << std::endl;
             
             MO_ASSERT(lr->is_allocated(), "Expected physical register");
             if (lr->is_allocated())
@@ -188,15 +139,14 @@ void LinearScanRegisterAllocator::expire_old_intervals(unsigned current_pos)
                 state.last_use_pos = 0;
             }
             active_.pop();
-            std::cout << "LSRA: Popped from active queue" << std::endl;
         }
         else
         {
-            std::cout << "LSRA: Breaking from expire loop" << std::endl;
+            // Since active_ is sorted by end time, if this interval hasn't ended,
+            // no subsequent intervals will have ended either
             break;
         }
     }
-    std::cout << "LSRA: expire_old_intervals completed" << std::endl;
 }
 
 LiveRange *LinearScanRegisterAllocator::choose_register_to_spill(unsigned current_pos)
@@ -331,7 +281,6 @@ std::vector<unsigned> LinearScanRegisterAllocator::get_allocatable_regs(unsigned
 std::vector<unsigned> LinearScanRegisterAllocator::collect_allocatable_regs() const
 {
     MO_DEBUG("Getting initial allocatable registers");
-    std::cout << "collect_allocatable_regs: Using RISC-V register list to bypass tri_.get_reg_classes() hang" << std::endl;
     
     // 临时解决方案：直接提供RISC-V可分配寄存器列表以绕过tri_.get_reg_classes()挂起问题
     std::vector<unsigned> pregs = {
@@ -355,6 +304,5 @@ std::vector<unsigned> LinearScanRegisterAllocator::collect_allocatable_regs() co
     };
     
     MO_DEBUG("Initial allocatable registers: %zu registers found", pregs.size());
-    std::cout << "collect_allocatable_regs: Returning " << pregs.size() << " registers" << std::endl;
     return pregs;
 }
