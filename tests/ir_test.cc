@@ -331,3 +331,75 @@ TEST(InstructionSubclasses, GEPInstruction)
     ConstantInt *c = dynamic_cast<ConstantInt *>(index);
     EXPECT_EQ(c->value(), 5);
 }
+
+// Test BasicBlock instruction deletion mechanism
+TEST(BasicBlockTest, InstructionErasure) {
+    Module m;
+    IntegerType *i32 = m.get_integer_type(32);
+    Function *f = m.create_function("test_func", i32, {});
+    BasicBlock *bb = f->create_basic_block("test_bb");
+    
+    // Create several instructions
+    AllocaInst *alloca1 = AllocaInst::create(i32, bb, "alloca1");
+    AllocaInst *alloca2 = AllocaInst::create(i32, bb, "alloca2"); 
+    AllocaInst *alloca3 = AllocaInst::create(i32, bb, "alloca3");
+    
+    // Verify initial state - should have 3 instructions
+    int count = 0;
+    for (auto& inst : *bb) {
+        count++;
+        NOP(inst);
+    }
+    EXPECT_EQ(count, 3);
+    
+    // Verify linking: alloca1 -> alloca2 -> alloca3
+    EXPECT_EQ(bb->first_instruction(), alloca1);
+    EXPECT_EQ(bb->last_instruction(), alloca3);
+    EXPECT_EQ(alloca1->next(), alloca2);
+    EXPECT_EQ(alloca2->prev(), alloca1);
+    EXPECT_EQ(alloca2->next(), alloca3);
+    EXPECT_EQ(alloca3->prev(), alloca2);
+    
+    // Delete middle instruction
+    bb->erase(alloca2);
+    
+    // Verify state after deletion - should have 2 instructions
+    count = 0;
+    for (auto& inst : *bb) {
+        count++;
+    }
+    EXPECT_EQ(count, 2);
+    
+    // Verify linking: alloca1 -> alloca3 (alloca2 is gone)
+    EXPECT_EQ(bb->first_instruction(), alloca1);
+    EXPECT_EQ(bb->last_instruction(), alloca3);
+    EXPECT_EQ(alloca1->next(), alloca3);
+    EXPECT_EQ(alloca3->prev(), alloca1);
+    
+    // Delete first instruction
+    bb->erase(alloca1);
+    
+    // Verify state - should have 1 instruction  
+    count = 0;
+    for (auto& inst : *bb) {
+        count++;
+    }
+    EXPECT_EQ(count, 1);
+    EXPECT_EQ(bb->first_instruction(), alloca3);
+    EXPECT_EQ(bb->last_instruction(), alloca3);
+    EXPECT_EQ(alloca3->next(), nullptr);
+    EXPECT_EQ(alloca3->prev(), nullptr);
+    
+    // Delete last remaining instruction
+    bb->erase(alloca3);
+    
+    // Verify empty state
+    count = 0;
+    for (auto& inst : *bb) {
+        count++;
+        NOP(inst);
+    }
+    EXPECT_EQ(count, 0);
+    EXPECT_EQ(bb->first_instruction(), nullptr);
+    EXPECT_EQ(bb->last_instruction(), nullptr);
+}

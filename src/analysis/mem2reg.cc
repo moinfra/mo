@@ -256,22 +256,20 @@ void Mem2RegPass::renameInBlock(BasicBlock* block) {
 }
 
 void Mem2RegPass::cleanup() {
-    // For now, just clear the use lists of promoted instructions
-    // TODO: Properly remove instructions from basic block linked list
-    // This requires access to private members of BasicBlock/Instruction
-    
+    // Delete eliminated instructions from their basic blocks
     for (Instruction* inst : to_delete_) {
-        // Clear operands to break use-def chains
-        for (unsigned i = 0; i < inst->operands().size(); ++i) {
-            inst->set_operand(i, nullptr);
+        BasicBlock* parent_bb = inst->parent();
+        if (parent_bb) {
+            parent_bb->erase(inst);  // This properly removes from linked list and deletes
         }
     }
     to_delete_.clear();
     
-    // Similarly for allocas
+    // Delete promoted allocas from their basic blocks  
     for (AllocaInst* alloca : promotable_allocas_) {
-        for (unsigned i = 0; i < alloca->operands().size(); ++i) {
-            alloca->set_operand(i, nullptr);
+        BasicBlock* parent_bb = alloca->parent();
+        if (parent_bb) {
+            parent_bb->erase(alloca);  // This properly removes from linked list and deletes
         }
         stats_.num_allocas_promoted++;
     }

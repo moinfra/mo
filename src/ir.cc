@@ -431,6 +431,41 @@ void BasicBlock::append(Instruction *inst)
     }
 }
 
+void BasicBlock::erase(Instruction *inst)
+{
+    // Verify the instruction belongs to this basic block
+    MO_ASSERT(inst->parent_ == this, "Instruction does not belong to this BasicBlock");
+    
+    // Update the doubly-linked list pointers
+    if (inst->prev_)
+    {
+        inst->prev_->next_ = inst->next_;
+    }
+    else
+    {
+        // This is the head instruction
+        head_ = inst->next_;
+    }
+    
+    if (inst->next_)
+    {
+        inst->next_->prev_ = inst->prev_;
+    }
+    else
+    {
+        // This is the tail instruction
+        tail_ = inst->prev_;
+    }
+    
+    // Clear the instruction's pointers for safety
+    inst->prev_ = nullptr;
+    inst->next_ = nullptr;
+    inst->parent_ = nullptr;
+    
+    // Delete the instruction (this will call ~User() to clean up use-def chains)
+    delete inst;
+}
+
 Instruction *BasicBlock::get_terminator() const
 {
     if (!tail_)

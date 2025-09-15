@@ -975,6 +975,9 @@ public:
     const std::vector<BasicBlock *> &successors() const { return successors_; }
     void add_successor(BasicBlock *bb);
     void append(Instruction *inst);
+    
+    // Remove instruction from the basic block and delete it
+    void erase(Instruction *inst);
 
     class iterator
     {
