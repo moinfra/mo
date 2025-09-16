@@ -277,15 +277,9 @@ void Mem2RegPass::cleanup() {
 
 Value* Mem2RegPass::getCurrentValue(AllocaInst* alloca) {
     if (value_stacks_[alloca].empty()) {
-        // Uninitialized read - return a zero constant for now
-        // In a real implementation, this should be undef
+        // Uninitialized read - return undef value
         Type* alloca_type = alloca->allocated_type();
-        if (alloca_type->is_integer()) {
-            return builder_.get_int32(0); // Simplified: assume all integers are i32
-        } else {
-            // For other types, just return nullptr for now
-            return nullptr;
-        }
+        return builder_.get_module()->get_constant_undef(alloca_type);
     }
     return value_stacks_[alloca].top();
 }

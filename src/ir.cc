@@ -867,6 +867,21 @@ ConstantAggregateZero *Module::get_constant_aggregate_zero(Type *type)
     return constant.get();
 }
 
+ConstantUndef *Module::get_constant_undef(Type *type)
+{
+    for (auto &constant : constant_undefs_)
+    {
+        if (*constant->type() == *type)
+        {
+            return constant.get();
+        }
+    }
+
+    auto &constant = constant_undefs_.emplace_back(
+        std::unique_ptr<ConstantUndef>(new ConstantUndef(type)));
+    return constant.get();
+}
+
 ConstantPointerNull *Module::get_constant_pointer_null(PointerType *type)
 {
     for (auto &constant : constant_pointer_nulls_)
@@ -1061,6 +1076,14 @@ std::string ConstantPointerNull::as_string() const
 std::string ConstantAggregateZero::as_string() const
 {
     return type()->name() + " zeroinitializer";
+}
+
+//===----------------------------------------------------------------------===//
+//                            ConstantUndef Implementation
+//===----------------------------------------------------------------------===//
+std::string ConstantUndef::as_string() const
+{
+    return type()->name() + " undef";
 }
 
 //===----------------------------------------------------------------------===//

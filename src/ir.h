@@ -46,6 +46,7 @@ class ConstantStruct;
 class GlobalVariable;
 class ConstantPointerNull;
 class ConstantAggregateZero;
+class ConstantUndef;
 class BranchInst;
 class ReturnInst;
 class PhiInst;
@@ -1215,6 +1216,7 @@ public:
     ConstantPointerNull *get_constant_pointer_null(PointerType *type);
     Constant *get_constant_zero(Type *type);
     ConstantAggregateZero *get_constant_aggregate_zero(Type *type);
+    ConstantUndef *get_constant_undef(Type *type);
     ConstantStruct *get_constant_struct(StructType *type, const std::vector<Constant *> &members);
     ConstantArray *get_constant_array(ArrayType *type, const std::vector<Constant *> &elements);
 
@@ -1291,6 +1293,7 @@ private:
     std::vector<std::unique_ptr<ConstantString>> constant_strings_;
     std::vector<std::unique_ptr<ConstantPointerNull>> constant_pointer_nulls_;
     std::vector<std::unique_ptr<ConstantAggregateZero>> constant_aggregate_zeros_;
+    std::vector<std::unique_ptr<ConstantUndef>> constant_undefs_;
 
     friend class ArrayType;
     friend class StructType;
@@ -1463,6 +1466,16 @@ private:
     ConstantAggregateZero(Type *type)
         : Constant(type) {}
 
+    friend class Module;
+};
+
+class ConstantUndef : public Constant
+{
+public:
+    std::string as_string() const override;
+    
+private:
+    ConstantUndef(Type *type) : Constant(type) {}
     friend class Module;
 };
 
