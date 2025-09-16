@@ -56,6 +56,9 @@ private:
 
     // 溢出决策相关
     std::unordered_map<unsigned, float> spill_costs_;
+    
+    // 活跃区间分裂相关
+    unsigned next_split_vreg_id_ = 100000; // 为分裂的区间分配新的虚拟寄存器ID
 
 public:
     explicit LinearScanRegisterAllocator(MachineFunction &mf) : RegisterAllocator(mf) {}
@@ -75,4 +78,11 @@ private:
     std::vector<unsigned> collect_allocatable_regs() const;
     bool has_conflict(LiveRange *lr, unsigned preg) const;
     void spill_live_range(LiveRange *lr);
+    
+    // 活跃区间分裂方法
+    float calculate_spill_weight(LiveRange* lr, unsigned pos) const;
+    bool should_split_current_interval(LiveRange* current, LiveRange* candidate, unsigned pos) const;
+    std::pair<LiveRange*, LiveRange*> split_interval_at(LiveRange* lr, unsigned split_pos);
+    void insert_split_interval_to_unhandled(LiveRange* split_range);
+    LiveRange* choose_best_spill_candidate(LiveRange* current, unsigned current_pos);
 };

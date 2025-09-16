@@ -75,24 +75,92 @@ RegAllocResult LinearScanRegisterAllocator::allocate_registers()
             }
             else
             {
-                MO_DEBUG("Failed to allocate register for vreg %u, attempting to spill.", current_interval.parent()->vreg());
-                // 3. 需要溢出处理
-                LiveRange *spill_candidate = choose_register_to_spill(current_interval.start());
+                MO_DEBUG("Failed to allocate register for vreg %u, attempting intelligent spilling with interval splitting.", current_interval.parent()->vreg());
+                
+                // 3. 智能溢出处理 - 使用活跃区间分裂
+                LiveRange *spill_candidate = choose_best_spill_candidate(current_interval.parent(), current_interval.start());
                 if (spill_candidate)
                 {
-                    MO_DEBUG("Spilling candidate found: vreg %u", spill_candidate->vreg());
-                    spill_live_range(spill_candidate);
-                    if (allocate_register_for(current_interval.parent()))
+                    unsigned conflict_pos = current_interval.start();
+                    bool should_split_current = should_split_current_interval(current_interval.parent(), spill_candidate, conflict_pos);
+                    
+                    if (should_split_current)
                     {
-                        MO_DEBUG("Successfully allocated register for vreg %u after spilling.", current_interval.parent()->vreg());
-                        active_.push(current_interval.parent());
+                        MO_DEBUG("Splitting current interval (vreg %u) because candidate (vreg %u) has higher weight", 
+                                current_interval.parent()->vreg(), spill_candidate->vreg());
+                        
+                        // 分裂当前区间：在冲突点之前结束，冲突点之后重新开始
+                        auto [first_part, second_part] = split_interval_at(current_interval.parent(), conflict_pos);
+                        
+                        if (first_part && second_part)
+                        {
+                            // 第一部分立即溢出
+                            spill_live_range(first_part);
+                            
+                            // 第二部分重新加入未处理队列，稍后再次尝试分配
+                            insert_split_interval_to_unhandled(second_part);
+                            
+                            MO_DEBUG("Current interval split: first part [%u, %u) spilled, second part [%u, %u) re-queued",
+                                    first_part->atomized_interval().start(), first_part->atomized_interval().end(),
+                                    second_part->atomized_interval().start(), second_part->atomized_interval().end());
+                        }
+                        else
+                        {
+                            MO_DEBUG("Failed to split current interval, falling back to full spill");
+                            spill_live_range(current_interval.parent());
+                        }
                     }
                     else
                     {
-                        MO_DEBUG("Failed to allocate register even after spilling.");
-                        result.successful = false;
-                        result.error_message = "Failed to allocate even after spilling";
-                        return result;
+                        MO_DEBUG("Splitting candidate interval (vreg %u) because current (vreg %u) has higher weight", 
+                                spill_candidate->vreg(), current_interval.parent()->vreg());
+                        
+                        // 获取候选区间的物理寄存器
+                        unsigned freed_preg = spill_candidate->preg();
+                        
+                        // 分裂候选区间：在冲突点分裂
+                        auto [first_part, second_part] = split_interval_at(spill_candidate, conflict_pos);
+                        
+                        if (first_part && second_part)
+                        {
+                            // 第一部分继续使用物理寄存器到冲突点
+                            // 第二部分溢出到栈
+                            spill_live_range(second_part);
+                            
+                            // 释放物理寄存器并分配给当前区间
+                            auto &state = phys_reg_states_[freed_preg];
+                            state.available = true;
+                            state.assigned_range = nullptr;
+                            state.last_use_pos = 0;
+                            
+                            // 尝试为当前区间分配释放的寄存器
+                            if (allocate_register_for(current_interval.parent()))
+                            {
+                                MO_DEBUG("Successfully allocated freed register %u to current interval vreg %u after splitting", 
+                                        freed_preg, current_interval.parent()->vreg());
+                                active_.push(current_interval.parent());
+                            }
+                            else
+                            {
+                                MO_DEBUG("Failed to allocate freed register, falling back to full spill of current");
+                                spill_live_range(current_interval.parent());
+                            }
+                        }
+                        else
+                        {
+                            MO_DEBUG("Failed to split candidate interval, falling back to full spill");
+                            spill_live_range(spill_candidate);
+                            if (allocate_register_for(current_interval.parent()))
+                            {
+                                active_.push(current_interval.parent());
+                            }
+                            else
+                            {
+                                result.successful = false;
+                                result.error_message = "Failed to allocate even after spilling";
+                                return result;
+                            }
+                        }
                     }
                 }
                 else
@@ -154,7 +222,9 @@ LiveRange *LinearScanRegisterAllocator::choose_register_to_spill(unsigned curren
     MO_DEBUG("Choosing register to spill at position %u", current_pos);
 
     MO_ASSERT(!active_.empty(), "No active live ranges");
-    return active_.top();
+    
+    // Use the new intelligent selection method
+    return choose_best_spill_candidate(nullptr, current_pos);
 }
 
 bool LinearScanRegisterAllocator::allocate_register_for(LiveRange *lr)
@@ -306,4 +376,149 @@ std::vector<unsigned> LinearScanRegisterAllocator::collect_allocatable_regs() co
     MO_DEBUG("Initial allocatable registers: %zu registers found from %zu register classes", 
              pregs.size(), seen_reg_classes.size());
     return pregs;
+}
+
+//===----------------------------------------------------------------------===//
+// Live Interval Splitting Implementation
+//===----------------------------------------------------------------------===//
+
+float LinearScanRegisterAllocator::calculate_spill_weight(LiveRange* lr, unsigned pos) const
+{
+    if (!lr) return 0.0f;
+    
+    const auto& interval = lr->atomized_interval();
+    
+    // Calculate interval length
+    unsigned length = interval.end() - interval.start();
+    if (length == 0) return 1000.0f; // Very high weight for zero-length intervals
+    
+    // Count uses in the interval
+    unsigned use_count = lr->use_insts().size();
+    unsigned def_count = lr->def_insts().size();
+    
+    // Base weight calculation: uses per unit length
+    float base_weight = (float)(use_count + def_count) / length;
+    
+    // Apply distance penalty: farther intervals have lower weight
+    unsigned distance_to_current = (pos > interval.start()) ? 
+        (pos - interval.start()) : (interval.start() - pos);
+    
+    float distance_penalty = 1.0f / (1.0f + distance_to_current * 0.01f);
+    
+    float final_weight = base_weight * distance_penalty;
+    
+    MO_DEBUG("Weight for vreg %u: base=%.3f, distance_penalty=%.3f, final=%.3f", 
+             lr->vreg(), base_weight, distance_penalty, final_weight);
+    
+    return final_weight;
+}
+
+bool LinearScanRegisterAllocator::should_split_current_interval(LiveRange* current, LiveRange* candidate, unsigned pos) const
+{
+    if (!current || !candidate) return false;
+    
+    float current_weight = calculate_spill_weight(current, pos);
+    float candidate_weight = calculate_spill_weight(candidate, pos);
+    
+    // If current interval has much higher weight, split the candidate instead
+    // If candidate has higher weight, split the current interval
+    bool split_current = current_weight < candidate_weight;
+    
+    MO_DEBUG("Weight comparison at pos %u: current(vreg %u)=%.3f vs candidate(vreg %u)=%.3f -> %s", 
+             pos, current->vreg(), current_weight, candidate->vreg(), candidate_weight,
+             split_current ? "split current" : "split candidate");
+             
+    return split_current;
+}
+
+LiveRange* LinearScanRegisterAllocator::choose_best_spill_candidate(LiveRange* current, unsigned current_pos)
+{
+    if (active_.empty()) return nullptr;
+    
+    LiveRange* best_candidate = nullptr;
+    float lowest_weight = std::numeric_limits<float>::max();
+    
+    // Create a temporary copy of the active queue to examine all candidates
+    auto temp_active = active_;
+    
+    while (!temp_active.empty()) {
+        LiveRange* candidate = temp_active.top();
+        temp_active.pop();
+        
+        float weight = calculate_spill_weight(candidate, current_pos);
+        
+        if (weight < lowest_weight) {
+            lowest_weight = weight;
+            best_candidate = candidate;
+        }
+    }
+    
+    MO_DEBUG("Best spill candidate: vreg %u with weight %.3f", 
+             best_candidate ? best_candidate->vreg() : 0, lowest_weight);
+    
+    return best_candidate;
+}
+
+std::pair<LiveRange*, LiveRange*> LinearScanRegisterAllocator::split_interval_at(LiveRange* lr, unsigned split_pos)
+{
+    if (!lr) return {nullptr, nullptr};
+    
+    const auto& original_interval = lr->atomized_interval();
+    
+    MO_DEBUG("Splitting interval [%u, %u) for vreg %u at position %u", 
+             original_interval.start(), original_interval.end(), lr->vreg(), split_pos);
+    
+    // Ensure split position is within the interval
+    if (split_pos <= original_interval.start() || split_pos >= original_interval.end()) {
+        MO_DEBUG("Invalid split position %u for interval [%u, %u)", 
+                 split_pos, original_interval.start(), original_interval.end());
+        return {nullptr, nullptr};
+    }
+    
+    // Create first part: [start, split_pos)
+    auto first_part = std::make_unique<LiveRange>(lr->vreg());
+    first_part->add_interval(original_interval.start(), split_pos);
+    
+    // Create second part: [split_pos, end) with new vreg ID
+    unsigned new_vreg = next_split_vreg_id_++;
+    auto second_part = std::make_unique<LiveRange>(new_vreg);  
+    second_part->add_interval(split_pos, original_interval.end());
+    
+    // Copy relevant def/use instructions to the appropriate parts
+    for (auto* def_inst : lr->def_insts()) {
+        // We would need position information to properly assign def/use instructions
+        // For now, we'll keep them in the first part
+        // In a real implementation, we'd need to track instruction positions
+        first_part->add_def_inst(original_interval.start(), def_inst);
+    }
+    
+    for (auto* use_inst : lr->use_insts()) {
+        // Similarly, assign use instructions to the first part for now
+        first_part->add_use_inst(original_interval.start(), use_inst);
+    }
+    
+    // Store the unique_ptrs and return raw pointers
+    LiveRange* first_raw = first_part.get();
+    LiveRange* second_raw = second_part.get();
+    
+    ranges_.push_back(std::move(first_part));
+    ranges_.push_back(std::move(second_part));
+    
+    MO_DEBUG("Split successful: first part [%u, %u) vreg %u, second part [%u, %u) vreg %u",
+             original_interval.start(), split_pos, lr->vreg(),
+             split_pos, original_interval.end(), new_vreg);
+    
+    return {first_raw, second_raw};
+}
+
+void LinearScanRegisterAllocator::insert_split_interval_to_unhandled(LiveRange* split_range)
+{
+    if (!split_range) return;
+    
+    MO_DEBUG("Re-inserting split interval [%u, %u) for vreg %u into unhandled queue",
+             split_range->atomized_interval().start(), 
+             split_range->atomized_interval().end(),
+             split_range->vreg());
+    
+    unhandled_.push(split_range);
 }
