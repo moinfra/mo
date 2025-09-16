@@ -14,6 +14,12 @@
 #include "reg_alloc/lsra.h"
 #include "codegen/frame_lowering.h"
 #include "analysis/constant_folding.h"
+#include "pass.h"
+#include "analysis/analysis.h"
+#include "analysis/dominator_tree_analysis.h"
+#include "analysis/dominance_frontier_analysis.h"
+#include "analysis/constant_folding_pass.h"
+#include "analysis/mem2reg_pass.h"
 
 using namespace ast;
 
@@ -115,33 +121,46 @@ int main(int argc, char *argv[])
         
         std::cout << "IR generation successful" << std::endl;
 
-        // Step 3.5: IR Optimization
+        // Step 3.5: IR Optimization with Modern Pass System
         std::cout << "\n=== IR Optimization ===" << std::endl;
-        size_t total_optimizations = 0;
         
+        // Setup analysis managers
+        ModuleAnalysisManager MAM;
+        FunctionAnalysisManager FAM(MAM);
+        
+        // Register required analyses
+        FAM.registerAnalysis<DominatorTreeAnalysis, DominatorTreeResult>(
+            std::make_unique<DominatorTreeAnalysis>());
+        FAM.registerAnalysis<DominanceFrontierAnalysis, DominanceFrontierResult>(
+            std::make_unique<DominanceFrontierAnalysis>());
+        
+        // Setup function pass manager with optimization pipeline
+        FunctionPassManager FPM(FAM);
+        FPM.addPass<analysis::ModernConstantFoldingPass>();
+        FPM.addPass<analysis::ModernMem2RegPass>();
+        
+        std::cout << "Configured optimization pipeline: ConstantFolding + Mem2Reg" << std::endl;
+        
+        size_t total_functions_optimized = 0;
         for (const auto& function : module->functions()) {
             std::cout << "Optimizing function: " << function->name() << std::endl;
             
-            // Run constant folding pass
-            analysis::ConstantFoldingPass constant_folding(*function);
-            bool changed = constant_folding.run();
+            // Run the pass pipeline on the function
+            bool changed = FPM.run(*function);
             
             if (changed) {
-                const auto& stats = constant_folding.getStats();
-                std::cout << "  Constant folding: " << stats.num_binary_ops_folded 
-                         << " binary ops, " << stats.num_unary_ops_folded 
-                         << " unary ops, " << stats.num_cast_ops_folded 
-                         << " cast ops folded" << std::endl;
-                total_optimizations += stats.num_binary_ops_folded + 
-                                      stats.num_unary_ops_folded + 
-                                      stats.num_cast_ops_folded;
+                std::cout << "  Function optimized successfully" << std::endl;
+                total_functions_optimized++;
+            } else {
+                std::cout << "  No optimizations applied" << std::endl;
             }
         }
         
-        if (total_optimizations > 0) {
-            std::cout << "IR optimization completed: " << total_optimizations << " optimizations applied" << std::endl;
+        if (total_functions_optimized > 0) {
+            std::cout << "IR optimization completed: " << total_functions_optimized 
+                     << " function(s) optimized using modern Pass system" << std::endl;
         } else {
-            std::cout << "IR optimization completed: no optimizations applied" << std::endl;
+            std::cout << "IR optimization completed: no functions required optimization" << std::endl;
         }
 
         // Optionally emit IR

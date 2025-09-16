@@ -279,7 +279,7 @@ Value* Mem2RegPass::getCurrentValue(AllocaInst* alloca) {
     if (value_stacks_[alloca].empty()) {
         // Uninitialized read - return undef value
         Type* alloca_type = alloca->allocated_type();
-        return builder_.get_module()->get_constant_undef(alloca_type);
+        return function_->parent_module()->get_constant_undef(alloca_type);
     }
     return value_stacks_[alloca].top();
 }

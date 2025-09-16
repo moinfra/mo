@@ -71,6 +71,12 @@ cc_binary(
         ":machine",
         ":target_machine_registry",
         ":constant_folding",
+        ":pass_framework",
+        ":analysis_framework",
+        ":dominator_tree_analysis",
+        ":dominance_frontier_analysis",
+        ":constant_folding_pass",
+        ":mem2reg_pass",
         "//src/reg_alloc:lsra",
         "//src/codegen:frame_lowering",
     ],
@@ -139,6 +145,21 @@ cc_library(
 )
 
 cc_library(
+    name = "analysis_framework",
+    hdrs = ["analysis/analysis.h"],
+    deps = [":ir"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "pass_framework",
+    srcs = ["pass.cc"],
+    hdrs = ["pass.h"],
+    deps = [":analysis_framework", ":ir"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "dominator_tree",
     srcs = ["analysis/dominator_tree.cc"],
     hdrs = ["analysis/dominator_tree.h"],
@@ -147,10 +168,26 @@ cc_library(
 )
 
 cc_library(
+    name = "dominator_tree_analysis",
+    srcs = ["analysis/dominator_tree_analysis.cc"],
+    hdrs = ["analysis/dominator_tree_analysis.h"],
+    deps = [":analysis_framework", ":dominator_tree", ":ir"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "dominance_frontier",
     srcs = ["analysis/dominance_frontier.cc"],
     hdrs = ["analysis/dominance_frontier.h"],
     deps = [":ir", ":utils", ":dominator_tree"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "dominance_frontier_analysis",
+    srcs = ["analysis/dominance_frontier_analysis.cc"],
+    hdrs = ["analysis/dominance_frontier_analysis.h"],
+    deps = [":analysis_framework", ":dominator_tree_analysis", ":dominance_frontier", ":ir"],
     visibility = ["//visibility:public"],
 )
 
@@ -167,6 +204,22 @@ cc_library(
     srcs = ["analysis/constant_folding.cc"],
     hdrs = ["analysis/constant_folding.h"],
     deps = [":ir", ":ir_builder", ":utils", ":lexer"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "mem2reg_pass",
+    srcs = ["analysis/mem2reg_pass.cc"],
+    hdrs = ["analysis/mem2reg_pass.h"],
+    deps = [":pass_framework", ":mem2reg", ":ir"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "constant_folding_pass",
+    srcs = ["analysis/constant_folding_pass.cc"],
+    hdrs = ["analysis/constant_folding_pass.h"],
+    deps = [":pass_framework", ":constant_folding", ":ir"],
     visibility = ["//visibility:public"],
 )
 
@@ -202,6 +255,33 @@ cc_binary(
 cc_binary(
     name = "test_lsra_decoupled",
     srcs = ["test_lsra_decoupled.cc"],
+)
+
+cc_binary(
+    name = "test_new_pass_system",
+    srcs = ["test_new_pass_system.cc"],
+    deps = [
+        ":ir",
+        ":ir_builder",
+        ":analysis_framework",
+        ":dominator_tree_analysis",
+        ":dominance_frontier_analysis",
+    ],
+)
+
+cc_binary(
+    name = "test_transformation_passes",
+    srcs = ["test_transformation_passes.cc"],
+    deps = [
+        ":ir",
+        ":ir_builder",
+        ":pass_framework",
+        ":analysis_framework",
+        ":dominator_tree_analysis",
+        ":dominance_frontier_analysis",
+        ":mem2reg_pass",
+        ":constant_folding_pass",
+    ],
 )
 
 cc_library(
