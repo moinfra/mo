@@ -223,23 +223,30 @@ bool LinearScanRegisterAllocator::has_conflict(LiveRange *lr, unsigned preg) con
 void LinearScanRegisterAllocator::spill_live_range(LiveRange *lr)
 {
     MO_ASSERT(lr->is_allocated(), "Expected physical register");
-    MO_DEBUG("Spilling range of preg %u", lr->vreg());
+    MO_DEBUG("Spilling range of vreg %u (preg %u) - recording spill information only", 
+             lr->vreg(), lr->preg());
+    
+    // Phase 3 - Commit 5: Modified spill strategy
+    // Instead of allocating temporary registers, we only record spill information
+    // The FrameLowering pass will handle the actual spill code insertion
+    
     auto slot = allocate_spill_slot(lr->vreg());
-    auto vreg_rc = mf_.get_vreg_info(lr->vreg()).register_class_id_;
-    auto tmp_regs = tri_.get_temp_regs(mf_.call_convention(), vreg_rc);
-    MO_ASSERT(tmp_regs.size() > 0, "No temporary registers available for spilling");
-    assign_temp_physical_reg(lr->vreg(), tmp_regs[0]);
     auto preg = lr->preg();
 
-    MO_DEBUG("Freeing physical register: %u", preg);
+    MO_DEBUG("Freeing physical register %u, creating spill slot %d", preg, slot);
 
+    // Update physical register state
     auto &state = phys_reg_states_[preg];
     MO_ASSERT(state.assigned_range == lr, "Expected assigned range");
     state.available = true;
     state.assigned_range = nullptr;
     state.last_use_pos = 0;
 
+    // Mark the live range as spilled - this records the spill slot
+    // but does NOT assign any temporary physical register
     lr->mark_spilled(slot);
+    
+    MO_DEBUG("Virtual register %u marked as spilled to slot %d", lr->vreg(), slot);
 }
 
 std::vector<unsigned> LinearScanRegisterAllocator::get_allocatable_regs(unsigned vreg) const

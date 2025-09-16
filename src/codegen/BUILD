@@ -42,6 +42,19 @@ cc_library(
 )
 
 cc_library(
+    name = "frame_lowering",
+    srcs = ["frame_lowering.cc"],
+    hdrs = ["frame_lowering.h"],
+    deps = [
+        "//src:ir",
+        "//src:machine",
+        "//src/reg_alloc:lsra",
+        "//src/targets:riscv_target",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "calling_convention",
     srcs = ["calling_convention.cc"],
     hdrs = ["calling_convention.h"],

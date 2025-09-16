@@ -12,6 +12,7 @@
 #include "diagnostics.h"
 #include "target_machine.h"
 #include "reg_alloc/lsra.h"
+#include "codegen/frame_lowering.h"
 #include "analysis/constant_folding.h"
 
 using namespace ast;
@@ -204,6 +205,13 @@ int main(int argc, char *argv[])
                 allocator->apply();
                 std::cout << "Applied register allocation to machine instructions" << std::endl;
                 machine_func->set_register_allocator(std::move(allocator));
+                
+                // Run frame lowering (spill code insertion and stack frame setup)
+                std::cout << "Running frame lowering..." << std::endl;
+                codegen::FrameLowering frame_lowering(target_machine->getRegisterInfo(), 
+                                                      target_machine->getInstInfo());
+                frame_lowering.processFunction(*machine_func);
+                std::cout << "Frame lowering completed" << std::endl;
             }
             
             // Generate assembly

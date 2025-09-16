@@ -72,6 +72,7 @@ cc_binary(
         ":target_machine_registry",
         ":constant_folding",
         "//src/reg_alloc:lsra",
+        "//src/codegen:frame_lowering",
     ],
 )
 
