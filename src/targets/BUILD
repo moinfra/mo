@@ -23,6 +23,7 @@ cc_library(
     deps = [
         ":riscv_target",
         "//src/codegen:instruction_selector",
+        "//src/codegen:type_lowering",
     ],
     visibility = ["//visibility:public"],
 )

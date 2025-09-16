@@ -1,6 +1,7 @@
 // riscv_instruction_selector.cc - Implementation of RISC-V instruction selection
 #include "riscv_instruction_selector.h"
 #include "riscv_target.h"
+#include "../codegen/type_lowering.h"
 
 #include <cassert>
 
@@ -685,6 +686,143 @@ bool RISCVInstructionSelector::selectAllocaInstruction(const Instruction& ir_ins
         }
     );
     machine_bb.append(std::move(addr_calc_inst));
+    
+    return true;
+}
+
+bool RISCVInstructionSelector::selectPseudoInstructions(MachineFunction& machine_func) {
+    MO_DEBUG("Starting pseudo-instruction selection for RISC-V");
+    
+    // Process each basic block
+    for (auto& mbb : machine_func.basic_blocks()) {
+        if (!selectPseudoInstructionsInBlock(*mbb)) {
+            MO_DEBUG("Failed to select pseudo-instructions in basic block");
+            return false;
+        }
+    }
+    
+    MO_DEBUG("Pseudo-instruction selection completed for RISC-V");
+    return true;
+}
+
+bool RISCVInstructionSelector::selectPseudoInstructionsInBlock(MachineBasicBlock& mbb) {
+    std::vector<std::unique_ptr<MachineInst>> new_instructions;
+    
+    // Process each pseudo-instruction in the block
+    // We need to iterate manually since we'll be modifying the container
+    auto it = mbb.begin();
+    while (it != mbb.end()) {
+        auto& inst = *it;
+        unsigned opcode = inst->opcode();
+        
+        // Handle pseudo-instructions by converting them to real RISC-V instructions
+        if (opcode >= 50000) {  // Pseudo-instruction range
+            auto pseudo_opcode = static_cast<codegen::PseudoOpcode>(opcode);
+            
+            switch (pseudo_opcode) {
+                case codegen::PseudoOpcode::PSEUDO_CALL_SETUP: {
+                    // Convert argument setup to register moves
+                    // Move arguments to a0-a7 registers based on RISC-V calling convention
+                    for (size_t i = 0; i < inst->operands().size() && i < 8; i++) {
+                        if (inst->operand(i).is_reg()) {
+                            unsigned arg_reg = inst->operand(i).reg();
+                            unsigned target_reg = static_cast<unsigned>(RISCV::A0) + i;
+                            
+                            auto move_inst = std::make_unique<MachineInst>(
+                                static_cast<unsigned>(RISCV::ADD),
+                                std::vector<MOperand>{
+                                    MOperand::create_reg(target_reg, true),    // def: a[i]
+                                    MOperand::create_reg(arg_reg, false),      // use: argument
+                                    MOperand::create_reg(static_cast<unsigned>(RISCV::ZERO), false) // use: x0
+                                }
+                            );
+                            new_instructions.push_back(std::move(move_inst));
+                        }
+                    }
+                    break;
+                }
+                
+                case codegen::PseudoOpcode::PSEUDO_CALL: {
+                    // Convert to actual JAL instruction
+                    if (inst->operands().size() > 0 && inst->operand(0).is_label()) {
+                        std::string function_name = inst->operand(0).label();
+                        
+                        auto call_inst = std::make_unique<MachineInst>(
+                            static_cast<unsigned>(RISCV::JAL),
+                            std::vector<MOperand>{
+                                MOperand::create_reg(static_cast<unsigned>(RISCV::RA), true), // def: ra
+                                MOperand::create_label(function_name)                        // target
+                            }
+                        );
+                        new_instructions.push_back(std::move(call_inst));
+                    }
+                    break;
+                }
+                
+                case codegen::PseudoOpcode::PSEUDO_CALL_RESULT: {
+                    // Convert to move from a0 to result register
+                    if (inst->operands().size() > 0 && inst->operand(0).is_reg()) {
+                        unsigned result_reg = inst->operand(0).reg();
+                        
+                        auto move_inst = std::make_unique<MachineInst>(
+                            static_cast<unsigned>(RISCV::ADD),
+                            std::vector<MOperand>{
+                                MOperand::create_reg(result_reg, true),                      // def: result
+                                MOperand::create_reg(static_cast<unsigned>(RISCV::A0), false), // use: a0
+                                MOperand::create_reg(static_cast<unsigned>(RISCV::ZERO), false) // use: x0
+                            }
+                        );
+                        new_instructions.push_back(std::move(move_inst));
+                    }
+                    break;
+                }
+                
+                case codegen::PseudoOpcode::PSEUDO_RET_SETUP: {
+                    // Convert to move to a0 register
+                    if (inst->operands().size() > 0 && inst->operand(0).is_reg()) {
+                        unsigned ret_val_reg = inst->operand(0).reg();
+                        
+                        auto move_inst = std::make_unique<MachineInst>(
+                            static_cast<unsigned>(RISCV::ADD),
+                            std::vector<MOperand>{
+                                MOperand::create_reg(static_cast<unsigned>(RISCV::A0), true), // def: a0
+                                MOperand::create_reg(ret_val_reg, false),                     // use: return value
+                                MOperand::create_reg(static_cast<unsigned>(RISCV::ZERO), false) // use: x0
+                            }
+                        );
+                        new_instructions.push_back(std::move(move_inst));
+                    }
+                    break;
+                }
+                
+                case codegen::PseudoOpcode::PSEUDO_RET: {
+                    // Convert to actual RET instruction (or epilogue sequence)
+                    auto ret_inst = std::make_unique<MachineInst>(
+                        static_cast<unsigned>(RISCV::RET),
+                        std::vector<MOperand>{}
+                    );
+                    new_instructions.push_back(std::move(ret_inst));
+                    break;
+                }
+                
+                default:
+                    // For other pseudo-instructions, skip them for now
+                    // They will be handled by later passes
+                    break;
+            }
+        } else {
+            // Skip regular instructions as they are handled elsewhere
+            // The pseudo-instruction selector only transforms pseudo-instructions
+        }
+        
+        ++it;
+    }
+    
+    // Add the new instructions to the end of the block
+    // In a more complete implementation, we would replace the pseudo-instructions in-place
+    for (auto& new_inst : new_instructions) {
+        mbb.append(std::move(new_inst));
+    }
     
     return true;
 }

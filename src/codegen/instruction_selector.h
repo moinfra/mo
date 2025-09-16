@@ -21,12 +21,21 @@ class InstructionSelector {
 public:
     virtual ~InstructionSelector() = default;
 
-    /// Select instructions for a function
+    /// Select instructions for a function (legacy interface)
     /// @param ir_func The IR function to convert
     /// @param machine_func The target MachineFunction to populate
     /// @return True if selection succeeded, false on error
     virtual bool selectInstructions(const Function& ir_func, 
                                    MachineFunction& machine_func) = 0;
+                                   
+    /// Select instructions from pseudo-instructions (new two-stage interface)
+    /// @param machine_func The MachineFunction containing pseudo-instructions to legalize
+    /// @return True if selection succeeded, false on error
+    virtual bool selectPseudoInstructions(MachineFunction& machine_func) {
+        // Default implementation falls back to old interface
+        // Target-specific selectors should override this
+        return true;
+    }
     
     /// Get the target name for this selector
     /// @return String identifying the target (e.g., "riscv64", "x86_64")

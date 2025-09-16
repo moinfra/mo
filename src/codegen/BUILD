@@ -31,6 +31,17 @@ cc_library(
 )
 
 cc_library(
+    name = "type_lowering",
+    srcs = ["type_lowering.cc"],
+    hdrs = ["type_lowering.h"],
+    deps = [
+        "//src:ir",
+        "//src:machine",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "calling_convention",
     srcs = ["calling_convention.cc"],
     hdrs = ["calling_convention.h"],

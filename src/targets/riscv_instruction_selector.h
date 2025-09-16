@@ -35,12 +35,17 @@ public:
     /// Destructor
     ~RISCVInstructionSelector() override = default;
 
-    /// Select instructions for a function (IR → RISC-V machine code)
+    /// Select instructions for a function (IR → RISC-V machine code) - legacy interface
     /// @param ir_func The IR function to convert
     /// @param machine_func The target MachineFunction to populate
     /// @return True if selection succeeded, false on error
     bool selectInstructions(const Function& ir_func, 
                           MachineFunction& machine_func) override;
+                          
+    /// Select instructions from pseudo-instructions - new two-stage interface
+    /// @param machine_func The MachineFunction containing pseudo-instructions to legalize
+    /// @return True if selection succeeded, false on error  
+    bool selectPseudoInstructions(MachineFunction& machine_func) override;
     
     /// Get target name
     const char* getTargetName() const override;
@@ -87,6 +92,11 @@ private:
     /// Generate function epilogue (Commit 7 addition)  
     /// @param machine_bb Machine basic block to add epilogue to
     void generateFunctionEpilogue(MachineBasicBlock& machine_bb);
+    
+    /// Select pseudo-instructions in a single basic block (Two-stage lowering addition)
+    /// @param mbb Machine basic block containing pseudo-instructions  
+    /// @return True if selection succeeded
+    bool selectPseudoInstructionsInBlock(MachineBasicBlock& mbb);
     
     /// Generate conditional branch from ICmp instruction (Commit 8 addition)
     /// @param icmp_inst ICmp instruction providing the condition
