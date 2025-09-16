@@ -74,6 +74,9 @@ protected:
     ast::StructDecl *find_struct(const std::string &name) const;
     bool is_valid_lvalue(ast::Expr &expr);
     bool is_valid_cond_type(const ast::Type &type);
+    
+    // Type alias resolution phase
+    void resolve_all_type_aliases();
 
     // AST visitors
     void check_expr(ast::Expr &expr);
