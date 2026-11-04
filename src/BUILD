@@ -284,6 +284,26 @@ cc_binary(
     ],
 )
 
+cc_binary(
+    name = "test_instruction_deletion",
+    srcs = ["test_instruction_deletion.cc"],
+    deps = [
+        ":ir",
+        ":ir_builder",
+        ":mem2reg",
+    ],
+)
+
+cc_binary(
+    name = "test_undef_values",
+    srcs = ["test_undef_values.cc"],
+    deps = [
+        ":ir",
+        ":ir_builder",
+        ":mem2reg",
+    ],
+)
+
 cc_library(
     name = "target_machine",
     hdrs = ["target_machine.h"],
